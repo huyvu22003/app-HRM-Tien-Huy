@@ -2,16 +2,10 @@ import type { Env } from "../middleware/auth";
 import { json, error, readJson } from "../utils";
 import { getActorEmployeeScope } from "./access-scope";
 
-const SELFIE_ENABLED_EMPLOYEE_CODES = new Set(["0187"]);
-
 interface CheckinEmployee {
   id: number;
   code: string;
   photo_url: string | null;
-}
-
-export function isSelfieEnabledEmployeeCode(code: string | null | undefined): boolean {
-  return SELFIE_ENABLED_EMPLOYEE_CODES.has(String(code ?? "").trim());
 }
 
 /** Nhân viên gắn với tài khoản đăng nhập. */
@@ -53,7 +47,7 @@ function dataUrlToBytes(dataUrl: string): { bytes: ArrayBuffer; type: string } |
 /** GET /api/attendance/checkin/today — trạng thái chấm công hôm nay của người đăng nhập. */
 export async function getTodayCheckin(_request: Request, env: Env, userId: number): Promise<Response> {
   const employee = await employeeOf(env, userId);
-  if (!employee || !isSelfieEnabledEmployeeCode(employee.code)) return json({ data: null, enabled: false });
+  if (!employee) return json({ data: null, enabled: false });
   const row = await env.DB.prepare("SELECT * FROM checkins WHERE employee_id = ? AND date = ?")
     .bind(employee.id, todayStr())
     .first<CheckinRow>();
@@ -89,7 +83,6 @@ export function validateFaceProof(body: Pick<CheckinBody, "faceSimilarity" | "fa
 export async function saveCheckin(request: Request, env: Env, userId: number): Promise<Response> {
   const employee = await employeeOf(env, userId);
   if (!employee) return error("Tài khoản chưa gắn nhân viên đang làm việc", 404);
-  if (!isSelfieEnabledEmployeeCode(employee.code)) return error("Tài khoản chưa được kích hoạt chấm công selfie", 403);
   if (!employee.photo_url) return error("Hồ sơ nhân viên chưa có ảnh khuôn mặt chuẩn", 400);
   const empId = employee.id;
 
