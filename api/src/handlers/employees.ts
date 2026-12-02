@@ -1,5 +1,6 @@
 import type { Env } from "../middleware/auth";
 import { json, error, readJson, getParams } from "../utils";
+import { getActorEmployeeScope } from "./access-scope";
 
 // Các trường lương/BHXH/định danh nhạy cảm — chỉ super/hr được xem. Các vai trò
 // khác (lead/staff) vẫn đọc được danh sách nhân viên nhưng bị ẩn các trường này.
@@ -19,7 +20,7 @@ function stripSensitive<T extends Record<string, unknown>>(row: T): T {
   return out;
 }
 
-export async function listEmployees(request: Request, env: Env, role = ""): Promise<Response> {
+export async function listEmployees(request: Request, env: Env, role = "", userId = 0): Promise<Response> {
   const url = new URL(request.url);
   const params = getParams(url);
   const page = Math.max(1, parseInt(params.page || "1", 10) || 1);
@@ -29,6 +30,19 @@ export async function listEmployees(request: Request, env: Env, role = ""): Prom
 
   const conditions: string[] = [];
   const args: unknown[] = [];
+
+  if (role === "staff" || role === "lead") {
+    const actor = await getActorEmployeeScope(env, userId);
+    if (role === "staff") {
+      if (!actor.employeeId) return json({ data: [], total: 0, page: 1, pageSize, totalPages: 1 });
+      conditions.push("e.id = ?");
+      args.push(actor.employeeId);
+    } else {
+      if (actor.departmentId == null) return json({ data: [], total: 0, page: 1, pageSize, totalPages: 1 });
+      conditions.push("e.department_id = ?");
+      args.push(actor.departmentId);
+    }
+  }
 
   if (search) {
     conditions.push("(e.name LIKE ? OR e.code LIKE ? OR e.phone LIKE ?)");
@@ -74,7 +88,17 @@ export async function listEmployees(request: Request, env: Env, role = ""): Prom
   return json({ data, total, page, pageSize, totalPages });
 }
 
-export async function getEmployee(request: Request, env: Env, id: string, role = ""): Promise<Response> {
+export async function getEmployee(request: Request, env: Env, id: string, role = "", userId = 0): Promise<Response> {
+  const actor = role === "staff" || role === "lead" ? await getActorEmployeeScope(env, userId) : null;
+  if (role === "staff" && actor?.employeeId !== Number(id)) return error("Bạn không có quyền xem nhân viên này.", 403);
+  if (role === "lead") {
+    const target = await env.DB.prepare("SELECT department_id FROM employees WHERE id = ?")
+      .bind(id)
+      .first<{ department_id: number | null }>();
+    if (actor?.departmentId == null || target?.department_id !== actor.departmentId) {
+      return error("Bạn chỉ được xem nhân viên thuộc bộ phận của mình.", 403);
+    }
+  }
   const employee = await env.DB.prepare(
     `SELECT e.*, d.name as department_name, manager_employee.name as manager_name
      FROM employees e LEFT JOIN departments d ON d.id = e.department_id

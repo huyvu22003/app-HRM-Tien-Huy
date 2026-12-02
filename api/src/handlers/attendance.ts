@@ -1,6 +1,7 @@
 import type { Env } from "../middleware/auth";
 import { json, error, readJson, getParams } from "../utils";
 import { replaceOvertimeDaily, type OtDay } from "./overtime";
+import { getActorEmployeeScope } from "./access-scope";
 
 export async function listAttendance(
   request: Request,
@@ -14,24 +15,30 @@ export async function listAttendance(
   if (!period) return error("Thiếu tham số period (VD: 2026-06)", 400);
 
   let employeeId: number | null = null;
-  if (userRole === "staff") {
-    const account = await env.DB.prepare("SELECT employee_id FROM users WHERE id = ?")
-      .bind(userId)
-      .first<{ employee_id: number | null }>();
-    employeeId = account?.employee_id ?? null;
-    if (!employeeId) return error("Tài khoản chưa gắn nhân viên", 404);
+  let departmentId: number | null = null;
+  if (userRole === "staff" || userRole === "lead") {
+    const actor = await getActorEmployeeScope(env, userId);
+    if (userRole === "staff") {
+      employeeId = actor.employeeId;
+      if (!employeeId) return error("Tài khoản chưa gắn nhân viên", 404);
+    } else {
+      departmentId = actor.departmentId;
+      if (departmentId == null) return error("Tài khoản Tổ trưởng chưa được gắn bộ phận", 403);
+    }
   }
 
   const statement = env.DB.prepare(
     `SELECT a.*, e.name as employee_name, e.code as employee_code
      FROM attendance a
      JOIN employees e ON e.id = a.employee_id
-     WHERE a.period = ?${employeeId ? " AND a.employee_id = ?" : ""}
+     WHERE a.period = ?${employeeId ? " AND a.employee_id = ?" : departmentId != null ? " AND e.department_id = ?" : ""}
      ORDER BY e.code`
   );
   const { results } = employeeId
     ? await statement.bind(period, employeeId).all()
-    : await statement.bind(period).all();
+    : departmentId != null
+      ? await statement.bind(period, departmentId).all()
+      : await statement.bind(period).all();
 
   return json({ data: results, period });
 }

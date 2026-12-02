@@ -1,5 +1,6 @@
 import type { Env } from "../middleware/auth";
 import { json, error, readJson } from "../utils";
+import { getActorEmployeeScope } from "./access-scope";
 
 const SELFIE_ENABLED_EMPLOYEE_CODES = new Set(["0187"]);
 
@@ -152,24 +153,36 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
 }
 
 /** GET /api/checkins?date=YYYY-MM-DD — nhật ký chấm công selfie trong ngày (quản lý). */
-export async function listCheckins(request: Request, env: Env): Promise<Response> {
+export async function listCheckins(request: Request, env: Env, userId = 0, role = ""): Promise<Response> {
   const url = new URL(request.url);
   const date = url.searchParams.get("date") || todayStr();
+  const actor = role === "lead" ? await getActorEmployeeScope(env, userId) : null;
+  if (role === "lead" && actor?.departmentId == null) return json({ data: [], date });
+  const leadFilter = role === "lead" ? " AND e.department_id = ?" : "";
   const { results } = await env.DB.prepare(
     `SELECT c.*, e.name AS employee_name, e.code AS employee_code, d.name AS department_name
      FROM checkins c
      JOIN employees e ON e.id = c.employee_id
      LEFT JOIN departments d ON d.id = e.department_id
-     WHERE c.date = ?
+     WHERE c.date = ?${leadFilter}
      ORDER BY e.code`,
   )
-    .bind(date)
+    .bind(...(role === "lead" ? [date, actor!.departmentId] : [date]))
     .all();
   return json({ data: results, date });
 }
 
 /** GET /api/checkin-photos/:key — phục vụ ảnh chấm công (yêu cầu đăng nhập). */
-export async function serveCheckinPhoto(_request: Request, env: Env, key: string): Promise<Response> {
+export async function serveCheckinPhoto(_request: Request, env: Env, key: string, userId = 0, role = ""): Promise<Response> {
+  if (role === "lead") {
+    const actor = await getActorEmployeeScope(env, userId);
+    const allowed = actor.departmentId == null ? null : await env.DB.prepare(
+      `SELECT c.id FROM checkins c
+       JOIN employees e ON e.id = c.employee_id
+       WHERE (c.photo_in_key = ? OR c.photo_out_key = ?) AND e.department_id = ?`,
+    ).bind(key, key, actor.departmentId).first();
+    if (!allowed) return error("Bạn chỉ được xem ảnh chấm công của bộ phận mình.", 403);
+  }
   if (!env.STORAGE) return error("Kho lưu trữ R2 chưa được bật.", 503);
   const obj = await env.STORAGE.get(key);
   if (!obj) return error("Không tìm thấy ảnh", 404);

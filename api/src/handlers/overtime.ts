@@ -1,5 +1,6 @@
 import type { Env } from "../middleware/auth";
 import { json, error, readJson, getParams } from "../utils";
+import { canAccessEmployee } from "./access-scope";
 
 const MEAL_LONG = 25000; // buổi OT 2–5h
 const MEAL_SHORT = 10000; // buổi OT 1–1.5h
@@ -112,13 +113,16 @@ async function writeAttendanceTotals(
 }
 
 /** GET /api/overtime?employeeId=&period= — danh sách ngày có OT của 1 NV/kỳ. */
-export async function listOvertimeDaily(request: Request, env: Env): Promise<Response> {
+export async function listOvertimeDaily(request: Request, env: Env, userId = 0, role = ""): Promise<Response> {
   await ensureOvertimeSchema(env);
   const params = getParams(new URL(request.url));
   const employeeId = Number(params.employeeId);
   const period = (params.period || "").trim();
   if (!employeeId || !/^\d{4}-\d{2}$/.test(period)) {
     return error("Thiếu employeeId hoặc period (YYYY-MM)", 400);
+  }
+  if (!(await canAccessEmployee(env, userId, role, employeeId))) {
+    return error("Bạn không có quyền xem tăng ca của nhân viên này.", 403);
   }
   const { results } = await env.DB.prepare(
     "SELECT day, hours, no_meal, note FROM overtime_daily WHERE employee_id = ? AND period = ? ORDER BY day",

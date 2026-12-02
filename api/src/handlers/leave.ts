@@ -1,5 +1,6 @@
 import type { Env } from "../middleware/auth";
 import { json, error, readJson, getParams } from "../utils";
+import { canAccessEmployee } from "./access-scope";
 
 export function getLeaveApprovalStep(
   role: string,
@@ -239,7 +240,10 @@ function annualEntitlement(joinDate: string | null | undefined, now: Date): numb
  *   - pending: tổng ngày đơn PN đang chờ duyệt trong năm.
  *   - carried: chuyển kỳ từ bảng leave_balances nếu có, mặc định 0.
  */
-export async function getLeaveBalance(_request: Request, env: Env, employeeId: string): Promise<Response> {
+export async function getLeaveBalance(_request: Request, env: Env, employeeId: string, userId = 0, role = ""): Promise<Response> {
+  if (!(await canAccessEmployee(env, userId, role, Number(employeeId)))) {
+    return error("Bạn không có quyền xem phép của nhân viên này.", 403);
+  }
   const now = new Date();
   const year = now.getFullYear();
 

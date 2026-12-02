@@ -1,7 +1,8 @@
 import type { Env } from "../middleware/auth";
 import { json, error, getParams, readJson } from "../utils";
+import { canAccessEmployee, getActorEmployeeScope } from "./access-scope";
 
-export async function listRewards(request: Request, env: Env): Promise<Response> {
+export async function listRewards(request: Request, env: Env, userId = 0, role = ""): Promise<Response> {
   const url = new URL(request.url);
   const params = getParams(url);
   const period = params.period;
@@ -14,17 +15,25 @@ export async function listRewards(request: Request, env: Env): Promise<Response>
              LEFT JOIN users u2 ON u2.id = r.approved_by`;
   const binds: unknown[] = [];
 
+  const actor = role === "lead" ? await getActorEmployeeScope(env, userId) : null;
+  const filters: string[] = [];
   if (period) {
-    sql += ` WHERE r.period = ?`;
+    filters.push("r.period = ?");
     binds.push(period);
   }
+  if (role === "lead") {
+    if (actor?.departmentId == null) return json({ data: [] });
+    filters.push("e.department_id = ?");
+    binds.push(actor.departmentId);
+  }
+  if (filters.length) sql += ` WHERE ${filters.join(" AND ")}`;
   sql += ` ORDER BY r.created_at DESC`;
 
   const { results } = await env.DB.prepare(sql).bind(...binds).all();
   return json({ data: results });
 }
 
-export async function createReward(request: Request, env: Env, userId: number): Promise<Response> {
+export async function createReward(request: Request, env: Env, userId: number, role = ""): Promise<Response> {
   const body = await readJson<{
     employee_id: number;
     period: string;
@@ -35,6 +44,9 @@ export async function createReward(request: Request, env: Env, userId: number): 
 
   if (!body.employee_id || !body.period || !body.type) {
     return error("Thiếu employee_id, period hoặc type", 400);
+  }
+  if (!(await canAccessEmployee(env, userId, role, body.employee_id))) {
+    return error("Bạn chỉ được đề xuất cho nhân viên thuộc bộ phận mình.", 403);
   }
 
   const validTypes = ["kpi_bonus", "hot_bonus", "recognition"];
@@ -52,7 +64,7 @@ export async function createReward(request: Request, env: Env, userId: number): 
   return json({ id: result.meta.last_row_id }, 201);
 }
 
-export async function updateReward(request: Request, env: Env, id: string, userId: number): Promise<Response> {
+export async function updateReward(request: Request, env: Env, id: string, userId: number, role = ""): Promise<Response> {
   const body = await readJson<{
     action: "approve" | "reject";
   }>(request);
@@ -63,6 +75,9 @@ export async function updateReward(request: Request, env: Env, id: string, userI
 
   const row = await env.DB.prepare(`SELECT * FROM rewards WHERE id = ?`).bind(id).first();
   if (!row) return error("Không tìm thấy đề xuất khen thưởng", 404);
+  if (!(await canAccessEmployee(env, userId, role, Number(row.employee_id)))) {
+    return error("Bạn chỉ được xử lý đề xuất của nhân viên thuộc bộ phận mình.", 403);
+  }
   if (row.status !== "pending") return error("Đề xuất đã được xử lý", 400);
 
   const status = body.action === "approve" ? "approved" : "rejected";
@@ -75,7 +90,7 @@ export async function updateReward(request: Request, env: Env, id: string, userI
   return json({ success: true, status });
 }
 
-export async function listImprovementPlans(request: Request, env: Env): Promise<Response> {
+export async function listImprovementPlans(request: Request, env: Env, userId = 0, role = ""): Promise<Response> {
   const url = new URL(request.url);
   const params = getParams(url);
   const period = params.period;
@@ -85,17 +100,25 @@ export async function listImprovementPlans(request: Request, env: Env): Promise<
              JOIN employees e ON e.id = ip.employee_id`;
   const binds: unknown[] = [];
 
+  const actor = role === "lead" ? await getActorEmployeeScope(env, userId) : null;
+  const filters: string[] = [];
   if (period) {
-    sql += ` WHERE ip.period = ?`;
+    filters.push("ip.period = ?");
     binds.push(period);
   }
+  if (role === "lead") {
+    if (actor?.departmentId == null) return json({ data: [] });
+    filters.push("e.department_id = ?");
+    binds.push(actor.departmentId);
+  }
+  if (filters.length) sql += ` WHERE ${filters.join(" AND ")}`;
   sql += ` ORDER BY ip.created_at DESC`;
 
   const { results } = await env.DB.prepare(sql).bind(...binds).all();
   return json({ data: results });
 }
 
-export async function createImprovementPlan(request: Request, env: Env): Promise<Response> {
+export async function createImprovementPlan(request: Request, env: Env, userId = 0, role = ""): Promise<Response> {
   const body = await readJson<{
     employee_id: number;
     period: string;
@@ -106,6 +129,9 @@ export async function createImprovementPlan(request: Request, env: Env): Promise
 
   if (!body.employee_id || !body.period || !body.step) {
     return error("Thiếu employee_id, period hoặc step", 400);
+  }
+  if (!(await canAccessEmployee(env, userId, role, body.employee_id))) {
+    return error("Bạn chỉ được lập kế hoạch cho nhân viên thuộc bộ phận mình.", 403);
   }
 
   const validSteps = ["remind", "training", "commitment"];

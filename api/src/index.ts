@@ -174,7 +174,7 @@ const worker = {
 
       // --- Employees ---
       if (method === "POST" && pathname === "/api/org/hierarchy") return withCors(await updateHierarchy(request, env, userId, userRole));
-      if (method === "GET" && pathname === "/api/employees") return withCors(await listEmployees(request, env, userRole));
+      if (method === "GET" && pathname === "/api/employees") return withCors(await listEmployees(request, env, userRole, userId));
       if (method === "POST" && pathname === "/api/employees/import") return withCors(await importEmployees(request, env));
       if (method === "POST" && pathname === "/api/employees") return withCors(await createEmployee(request, env));
 
@@ -209,7 +209,7 @@ const worker = {
       if (method === "GET" && pathname.startsWith("/api/employees/")) {
         const id = parseIdFromPath(pathname, "/api/employees/");
         if (!id) return withCors(error("Thiếu id nhân viên", 400));
-        return withCors(await getEmployee(request, env, id, userRole));
+        return withCors(await getEmployee(request, env, id, userRole, userId));
       }
       if (method === "PUT" && pathname.startsWith("/api/employees/")) {
         const id = parseIdFromPath(pathname, "/api/employees/");
@@ -242,13 +242,13 @@ const worker = {
       if (method === "POST" && pathname === "/api/attendance/apply-leave") return withCors(await applyLeaveToAttendance(request, env));
       if (method === "GET" && pathname === "/api/attendance/checkup-suggestions") return withCors(await listCheckupSuggestions(request, env));
       if (method === "POST" && pathname === "/api/attendance/apply-checkup") return withCors(await applyCheckupToAttendance(request, env));
-      if (method === "GET" && pathname === "/api/checkins") return withCors(await listCheckins(request, env));
+      if (method === "GET" && pathname === "/api/checkins") return withCors(await listCheckins(request, env, userId, userRole));
       if (method === "GET" && pathname === "/api/attendance/checkin/today") return withCors(await getTodayCheckin(request, env, userId));
       if (method === "POST" && pathname === "/api/attendance/checkin") return withCors(await saveCheckin(request, env, userId));
       if (method === "GET" && pathname.startsWith("/api/checkin-photos/")) {
         const key = pathname.slice("/api/checkin-photos/".length);
         if (!key) return withCors(error("Thiếu key ảnh", 400));
-        return withCors(await serveCheckinPhoto(request, env, key));
+        return withCors(await serveCheckinPhoto(request, env, key, userId, userRole));
       }
       if (method === "POST" && pathname === "/api/attendance/import") return withCors(await importAttendance(request, env));
       if (method === "GET" && pathname === "/api/attendance") return withCors(await listAttendance(request, env, userId, userRole));
@@ -259,7 +259,7 @@ const worker = {
       }
 
       // --- Overtime (chi tiết tăng ca theo ngày) ---
-      if (method === "GET" && pathname === "/api/overtime") return withCors(await listOvertimeDaily(request, env));
+      if (method === "GET" && pathname === "/api/overtime") return withCors(await listOvertimeDaily(request, env, userId, userRole));
       if (method === "PUT" && pathname === "/api/overtime") return withCors(await saveOvertimeDaily(request, env));
 
       // --- Maternity (theo dõi thai kỳ + khám thai) ---
@@ -294,7 +294,7 @@ const worker = {
       if (method === "GET" && pathname.startsWith("/api/leave/balance/")) {
         const employeeId = parseIdFromPath(pathname, "/api/leave/balance/");
         if (!employeeId) return withCors(error("Thiếu id nhân viên", 400));
-        return withCors(await getLeaveBalance(request, env, employeeId));
+        return withCors(await getLeaveBalance(request, env, employeeId, userId, userRole));
       }
 
       // --- Salary ---
@@ -307,32 +307,32 @@ const worker = {
       }
 
       // --- KPI ---
-      if (method === "GET" && pathname === "/api/kpi") return withCors(await getKpi(request, env));
-      if (method === "POST" && pathname === "/api/kpi") return withCors(await createKpi(request, env));
+      if (method === "GET" && pathname === "/api/kpi") return withCors(await getKpi(request, env, userId, userRole));
+      if (method === "POST" && pathname === "/api/kpi") return withCors(await createKpi(request, env, userId, userRole));
       if (method === "PUT" && pathname.startsWith("/api/kpi/")) {
         const id = parseIdFromPath(pathname, "/api/kpi/");
         if (!id) return withCors(error("Thiếu id KPI", 400));
-        return withCors(await updateKpi(request, env, id));
+        return withCors(await updateKpi(request, env, id, userId, userRole));
       }
       if (method === "POST" && pathname.startsWith("/api/kpi/") && pathname.endsWith("/sign")) {
         const rest = pathname.slice("/api/kpi/".length);
         const id = rest.split("/")[0];
         if (!id) return withCors(error("Thiếu id KPI", 400));
-        return withCors(await signKpi(request, env, id));
+        return withCors(await signKpi(request, env, id, userId, userRole));
       }
 
       // --- Recognition / Rewards ---
-      if (method === "GET" && pathname === "/api/rewards") return withCors(await listRewards(request, env));
-      if (method === "POST" && pathname === "/api/rewards") return withCors(await createReward(request, env, userId));
+      if (method === "GET" && pathname === "/api/rewards") return withCors(await listRewards(request, env, userId, userRole));
+      if (method === "POST" && pathname === "/api/rewards") return withCors(await createReward(request, env, userId, userRole));
       if (method === "PUT" && pathname.startsWith("/api/rewards/")) {
         const id = parseIdFromPath(pathname, "/api/rewards/");
         if (!id) return withCors(error("Thiếu id khen thưởng", 400));
-        return withCors(await updateReward(request, env, id, userId));
+        return withCors(await updateReward(request, env, id, userId, userRole));
       }
 
       // --- Improvement Plans ---
-      if (method === "GET" && pathname === "/api/improvement-plans") return withCors(await listImprovementPlans(request, env));
-      if (method === "POST" && pathname === "/api/improvement-plans") return withCors(await createImprovementPlan(request, env));
+      if (method === "GET" && pathname === "/api/improvement-plans") return withCors(await listImprovementPlans(request, env, userId, userRole));
+      if (method === "POST" && pathname === "/api/improvement-plans") return withCors(await createImprovementPlan(request, env, userId, userRole));
 
       // --- Config ---
       if (method === "GET" && pathname === "/api/config") return withCors(await getConfig(request, env));
@@ -343,12 +343,12 @@ const worker = {
       if (method === "PUT" && pathname === "/api/permissions") return withCors(await updatePermissions(request, env));
 
       // --- Daily reports ---
-      if (method === "GET" && pathname === "/api/reports") return withCors(await listReports(request, env));
+      if (method === "GET" && pathname === "/api/reports") return withCors(await listReports(request, env, userId, userRole));
       if (method === "POST" && pathname === "/api/reports") return withCors(await createReport(request, env, userId));
       if (method === "PUT" && pathname.startsWith("/api/reports/")) {
         const id = parseIdFromPath(pathname, "/api/reports/");
         if (!id) return withCors(error("Thiếu id báo cáo", 400));
-        return withCors(await verifyReport(request, env, id, userId));
+        return withCors(await verifyReport(request, env, id, userId, userRole));
       }
 
       // --- Notifications ---
