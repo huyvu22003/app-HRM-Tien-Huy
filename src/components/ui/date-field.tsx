@@ -17,12 +17,14 @@ export function DateField({
   className,
   placeholder = "dd/mm/yyyy",
   disabled = false,
+  min,
 }: {
   value: string;
   onChange: (iso: string) => void;
   className?: string;
   placeholder?: string;
   disabled?: boolean;
+  min?: string;
 }) {
   return (
     <div className="relative">
@@ -43,6 +45,7 @@ export function DateField({
       <input
         type="date"
         value={value}
+        min={min}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         aria-label={placeholder}

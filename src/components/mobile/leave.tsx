@@ -140,14 +140,20 @@ export function MobileLeave({ go }: { go: Go }) {
 }
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
-function addDays(iso: string, n: number) { const d = new Date(iso); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
+function inclusiveDays(from: string, to: string) {
+  if (!from || !to || to < from) return 0;
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  return Math.floor((end - start) / 86_400_000) + 1;
+}
 function periodOf(iso: string) { const d = new Date(iso); return `${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`; }
 
 export function MobileCreateLeave({ go }: { go: Go }) {
   const { user } = useAuth();
   const [type, setType] = useState("PN");
   const [from, setFrom] = useState(todayISO());
-  const [days, setDays] = useState(1);
+  const [to, setTo] = useState(todayISO());
+  const days = inclusiveDays(from, to);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -157,10 +163,12 @@ export function MobileCreateLeave({ go }: { go: Go }) {
     setErr(null);
     if (!user?.employeeId) { setErr("Tài khoản chưa gắn nhân viên nên không tạo đơn được."); return; }
     if (!from) { setErr("Chọn ngày bắt đầu nghỉ."); return; }
+    if (!to) { setErr("Chọn ngày kết thúc nghỉ."); return; }
+    if (to < from) { setErr("Đến ngày phải bằng hoặc sau Từ ngày."); return; }
     if (!days || days < 1) { setErr("Số ngày nghỉ phải ≥ 1."); return; }
     setSaving(true);
     try {
-      await createLeaveRequest({ employeeId: user.employeeId, typeCode: type, fromDate: from, toDate: addDays(from, days - 1), days, reason: reason.trim() || undefined });
+      await createLeaveRequest({ employeeId: user.employeeId, typeCode: type, fromDate: from, toDate: to, days, reason: reason.trim() || undefined });
       setSubmitted(true);
       setSaving(false);
     } catch (e) {
@@ -200,14 +208,18 @@ export function MobileCreateLeave({ go }: { go: Go }) {
               ))}
             </div>
           </div>
-          <div className="flex gap-3">
-            <div className="flex-1">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_76px] gap-2.5">
+            <div className="min-w-0">
               <div className="mb-2 text-[12.5px] font-bold text-[var(--color-text-secondary)]">Từ ngày</div>
-              <DateField value={from} onChange={setFrom} className="h-11 w-full rounded-[12px] border border-[var(--color-border)] px-3 text-[13.5px] outline-none focus:border-[var(--color-accent)]" />
+              <DateField value={from} onChange={(value) => { setFrom(value); if (to && value > to) setTo(value); }} className="h-11 w-full rounded-[12px] border border-[var(--color-border)] px-2.5 text-[13px] outline-none focus:border-[var(--color-accent)]" />
             </div>
-            <div className="w-[110px]">
+            <div className="min-w-0">
+              <div className="mb-2 text-[12.5px] font-bold text-[var(--color-text-secondary)]">Đến ngày</div>
+              <DateField value={to} min={from} onChange={setTo} className="h-11 w-full rounded-[12px] border border-[var(--color-border)] px-2.5 text-[13px] outline-none focus:border-[var(--color-accent)]" />
+            </div>
+            <div>
               <div className="mb-2 text-[12.5px] font-bold text-[var(--color-text-secondary)]">Số ngày</div>
-              <input type="number" min={1} value={days} onChange={(e) => setDays(Number(e.target.value))} className={`${mono} h-11 w-full rounded-[12px] border border-[var(--color-border)] px-3 text-[15px] font-semibold outline-none focus:border-[var(--color-accent)]`} />
+              <input readOnly value={days} aria-label="Số ngày nghỉ" className={`${mono} h-11 w-full rounded-[12px] border border-[var(--color-border)] bg-[var(--color-page-bg)] px-2 text-center text-[15px] font-semibold text-[var(--color-text-secondary)]`} />
             </div>
           </div>
           <div>
