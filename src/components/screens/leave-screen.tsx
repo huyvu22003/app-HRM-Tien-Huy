@@ -76,10 +76,11 @@ function matchesFilter(status: string, filter: StatusFilter) {
 }
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
-function addDays(iso: string, n: number): string {
-  const d = new Date(iso);
-  d.setDate(d.getDate() + n);
-  return d.toISOString().slice(0, 10);
+function inclusiveDays(from: string, to: string): number {
+  if (!from || !to || to < from) return 0;
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  return Math.floor((end - start) / 86_400_000) + 1;
 }
 function periodOf(iso: string): string {
   const d = new Date(iso);
@@ -95,6 +96,7 @@ export function LeaveScreen() {
   const [leaveType, setLeaveType] = useState<string>("PN");
   const [days, setDays] = useState(1);
   const [fromDate, setFromDate] = useState<string>(todayISO());
+  const [toDate, setToDate] = useState<string>(todayISO());
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -122,6 +124,7 @@ export function LeaveScreen() {
     setLeaveType("PN");
     setDays(1);
     setFromDate(todayISO());
+    setToDate(todayISO());
     setReason("");
     setErr(null);
     setModalOpen(true);
@@ -131,6 +134,8 @@ export function LeaveScreen() {
     setErr(null);
     if (!user?.employeeId) { setErr("Tài khoản chưa gắn nhân viên nên không tạo đơn được."); return; }
     if (!fromDate) { setErr("Chọn ngày bắt đầu nghỉ."); return; }
+    if (!toDate) { setErr("Chọn ngày kết thúc nghỉ."); return; }
+    if (toDate < fromDate) { setErr("Đến ngày không được trước Từ ngày."); return; }
     if (!days || days < 1) { setErr("Số ngày nghỉ phải ≥ 1."); return; }
     setSubmitting(true);
     try {
@@ -138,7 +143,7 @@ export function LeaveScreen() {
         employeeId: user.employeeId,
         typeCode: leaveType,
         fromDate,
-        toDate: addDays(fromDate, days - 1),
+        toDate,
         days,
         reason: reason.trim() || undefined,
       });
@@ -314,14 +319,18 @@ export function LeaveScreen() {
               ))}
             </div>
 
-            <div className="mb-4 grid grid-cols-2 gap-3">
+            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1.5 block text-[12px] font-medium text-[var(--color-text-secondary)]">Từ ngày</label>
-                <DateField value={fromDate} onChange={setFromDate} className="h-10 w-full rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] outline-none focus:border-[var(--color-accent)]" />
+                <DateField value={fromDate} onChange={(value) => { setFromDate(value); const nextTo = !toDate || toDate < value ? value : toDate; setToDate(nextTo); setDays(inclusiveDays(value, nextTo)); }} className="h-10 w-full rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] outline-none focus:border-[var(--color-accent)]" />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-[12px] font-medium text-[var(--color-text-secondary)]">Đến ngày</label>
+                <DateField value={toDate} min={fromDate} onChange={(value) => { setToDate(value); setDays(inclusiveDays(fromDate, value)); }} className="h-10 w-full rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] outline-none focus:border-[var(--color-accent)]" />
               </div>
               <div>
                 <label className="mb-1.5 block text-[12px] font-medium text-[var(--color-text-secondary)]">Số ngày nghỉ</label>
-                <input type="number" min={1} value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-10 w-full rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] outline-none focus:border-[var(--color-accent)]" />
+                <input type="number" min={1} value={days} readOnly className="h-10 w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-page-bg)] px-3 text-[13px] outline-none" />
               </div>
             </div>
 
