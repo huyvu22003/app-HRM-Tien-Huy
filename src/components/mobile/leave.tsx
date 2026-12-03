@@ -129,6 +129,11 @@ export function MobileLeave({ go }: { go: Go }) {
                       <span className={`flex items-center gap-1 font-semibold ${isDirector(r.status) ? "text-[var(--color-success)]" : ""}`}>{isDirector(r.status) ? <CheckCircle2 size={13} /> : <Clock size={13} className="text-[var(--color-text-lighter)]" />} BGĐ</span>
                     </div>
                   )}
+                  {r.status === "rejected" && r.rejection_reason && (
+                    <div className="mt-3 rounded-[10px] bg-[var(--color-danger-bg)] p-3 text-[12px] leading-relaxed text-[var(--color-danger)]">
+                      <b>Không duyệt tại cấp {r.rejected_step === 1 ? "Tổ trưởng" : r.rejected_step === 2 ? "Nhân sự" : "Ban giám đốc"}:</b> {r.rejection_reason}
+                    </div>
+                  )}
                 </MCard>
               );
             })

@@ -61,12 +61,12 @@ export async function getNotifications(_request: Request, env: Env, userId: numb
 
   if (empId) {
     const { results } = await env.DB.prepare(
-      `SELECT id, type_code, days, status, created_at,
-              COALESCE(approved_l3_at, created_at) AS decided_at
+      `SELECT id, type_code, days, status, created_at, rejection_reason, rejected_step,
+              COALESCE(rejected_at, approved_l3_at, created_at) AS decided_at
        FROM leave_requests
        WHERE employee_id = ? AND status IN ('approved', 'rejected')
        ORDER BY decided_at DESC LIMIT 12`,
-    ).bind(empId).all<{ id: number; type_code: string; days: number; status: string; decided_at: string }>();
+    ).bind(empId).all<{ id: number; type_code: string; days: number; status: string; decided_at: string; rejection_reason: string | null; rejected_step: number | null }>();
     for (const r of results) {
       const rejected = r.status === "rejected";
       out.push({
@@ -74,7 +74,9 @@ export async function getNotifications(_request: Request, env: Env, userId: numb
         kind: rejected ? "leave_rejected" : "leave_approved",
         tone: rejected ? "danger" : "success",
         title: rejected ? "Đơn nghỉ bị từ chối" : "Đơn nghỉ đã được duyệt",
-        body: `${LEAVE_LABEL[r.type_code] ?? r.type_code} · ${r.days} ngày`,
+        body: rejected
+          ? `${LEAVE_LABEL[r.type_code] ?? r.type_code} · ${r.days} ngày · Lý do: ${r.rejection_reason || "Không được duyệt"}`
+          : `${LEAVE_LABEL[r.type_code] ?? r.type_code} · ${r.days} ngày`,
         at: r.decided_at, unread: isRecent(r.decided_at),
       });
     }

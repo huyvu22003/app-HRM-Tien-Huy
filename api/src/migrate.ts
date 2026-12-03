@@ -372,6 +372,15 @@ const STEPS: { id: string; run: (env: Env) => Promise<void> }[] = [
       ).run();
     },
   },
+  {
+    id: "032_leave_rejection_details",
+    run: async (env) => {
+      await addColumn(env, "leave_requests", "rejected_by", "INTEGER REFERENCES users(id)");
+      await addColumn(env, "leave_requests", "rejected_at", "TEXT");
+      await addColumn(env, "leave_requests", "rejected_step", "INTEGER");
+      await addColumn(env, "leave_requests", "rejection_reason", "TEXT");
+    },
+  },
 ];
 
 /** Áp các bước migrate còn thiếu (một lần cho mỗi isolate). */

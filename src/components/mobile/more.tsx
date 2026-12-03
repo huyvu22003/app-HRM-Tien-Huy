@@ -29,8 +29,12 @@ export function MobileApprovals({ go }: { go: Go }) {
 
   async function act(row: ApiLeaveRequest, action: "approve" | "reject") {
     if (!row.approval_step) return;
+    const rejectionReason = action === "reject"
+      ? window.prompt("Nhập lý do không duyệt phép để gửi lại cho người làm đơn:")?.trim()
+      : undefined;
+    if (action === "reject" && !rejectionReason) return;
     setBusy(row.id);
-    try { await updateLeaveRequest(row.id, { action, step: row.approval_step }); } finally { setBusy(null); refetch(); }
+    try { await updateLeaveRequest(row.id, { action, step: row.approval_step, rejectionReason }); } finally { setBusy(null); refetch(); }
   }
 
   return (

@@ -1,6 +1,13 @@
 import type { Env } from "../middleware/auth";
 import { json, error, readJson, getParams } from "../utils";
 import { canAccessEmployee } from "./access-scope";
+import { applyApprovedLeaveRecordToAttendance } from "./attendance";
+
+export function getInitialLeaveWorkflow(role: string): { status: "pending" | "approved_l1"; currentStep: 1 | 2 } {
+  return role === "lead"
+    ? { status: "approved_l1", currentStep: 2 }
+    : { status: "pending", currentStep: 1 };
+}
 
 export function getLeaveApprovalStep(
   role: string,
@@ -116,11 +123,24 @@ export async function createLeaveRequest(request: Request, env: Env, userId: num
     return error("Ngày nghỉ bị trùng với một đơn đã gửi trước đó. Vui lòng chọn ngày khác.", 409);
   }
 
+  // Tổ trưởng tự xin nghỉ được tính là đã xác nhận ở cấp Tổ trưởng và chuyển
+  // thẳng sang Nhân sự. Các vai trò khác vẫn bắt đầu từ bước 1.
+  const selfApprovedByLead = role === "lead";
+  const initialWorkflow = getInitialLeaveWorkflow(role);
   const result = await env.DB.prepare(
-    `INSERT INTO leave_requests (employee_id, type_code, from_date, to_date, days, reason, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO leave_requests
+       (employee_id, type_code, from_date, to_date, days, reason, created_by,
+        status, current_step, approved_l1_by, approved_l1_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
-    .bind(body.employeeId, body.typeCode, body.fromDate, body.toDate, body.days, body.reason ?? null, userId)
+    .bind(
+      body.employeeId, body.typeCode, body.fromDate, body.toDate, body.days,
+      body.reason ?? null, userId,
+      initialWorkflow.status,
+      initialWorkflow.currentStep,
+      selfApprovedByLead ? userId : null,
+      selfApprovedByLead ? new Date().toISOString() : null,
+    )
     .run();
 
   await env.DB.prepare(
@@ -136,6 +156,7 @@ export async function createLeaveRequest(request: Request, env: Env, userId: num
 interface LeaveApprovalBody {
   action?: "approve" | "reject";
   step?: 1 | 2 | 3;
+  rejectionReason?: string;
 }
 
 export async function updateLeaveRequest(
@@ -153,9 +174,11 @@ export async function updateLeaveRequest(
   ).bind(id).first<{
     employee_id: number;
     manager_employee_id: number | null;
+    type_code: string;
     days: number;
     from_date: string;
     status: string;
+    applied: number | null;
   }>();
   if (!leave) return error("Không tìm thấy đơn nghỉ phép", 404);
 
@@ -172,7 +195,14 @@ export async function updateLeaveRequest(
   }
 
   if (body.action === "reject") {
-    await env.DB.prepare("UPDATE leave_requests SET status = 'rejected' WHERE id = ?").bind(id).run();
+    const rejectionReason = body.rejectionReason?.trim();
+    if (!rejectionReason) return error("Vui lòng nhập lý do không duyệt phép.", 400);
+    await env.DB.prepare(
+      `UPDATE leave_requests
+       SET status = 'rejected', current_step = 0,
+           rejected_by = ?, rejected_at = datetime('now'), rejected_step = ?, rejection_reason = ?
+       WHERE id = ?`,
+    ).bind(userId, approvalStep, rejectionReason, id).run();
     await env.DB.prepare(
       `UPDATE leave_balances SET pending = MAX(0, pending - ?)
        WHERE employee_id = ? AND year = CAST(strftime('%Y', ?) AS INTEGER)`
@@ -214,7 +244,22 @@ export async function updateLeaveRequest(
       .bind(leave.days, leave.days, leave.employee_id, leave.from_date)
       .run();
 
-    return json({ success: true, status: "approved" });
+    // Nếu kỳ chấm công đã tồn tại và chưa khóa, liên kết ngay đơn đã duyệt.
+    // Nếu chưa có bảng công, đơn vẫn chờ HR đồng bộ sau khi bảng công được nhập.
+    let attendanceLink: unknown;
+    try {
+      attendanceLink = await applyApprovedLeaveRecordToAttendance(env, {
+        id: Number(id), employee_id: leave.employee_id,
+        type_code: leave.type_code, days: leave.days, from_date: leave.from_date,
+        status: "approved", applied: leave.applied,
+      });
+    } catch {
+      // Không hủy kết quả duyệt nếu bảng công tạm thời chưa đồng bộ được.
+      // Đơn vẫn có mặt trong danh sách chờ để HR áp lại sau.
+      attendanceLink = { state: "queued_sync_error" };
+    }
+
+    return json({ success: true, status: "approved", attendanceLink });
   }
 
   return error("Thiếu tham số action (approve|reject)", 400);

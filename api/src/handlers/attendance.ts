@@ -187,6 +187,58 @@ const LEAVE_COL: Record<string, "pn" | "pb" | "vr" | "pc" | "pt" | "tnld"> = {
   PN: "pn", PB: "pb", VR: "vr", PC: "pc", PT: "pt", TNLD: "tnld",
 };
 
+export interface ApprovedLeaveRecord {
+  id: number;
+  employee_id: number;
+  type_code: string;
+  days: number;
+  from_date: string;
+  status: string;
+  applied: number | null;
+}
+
+export type AttendanceLeaveLink =
+  | { state: "linked"; column: string; days: number; period: string }
+  | { state: "already_linked" }
+  | { state: "queued_missing_attendance"; period: string }
+  | { state: "queued_locked"; period: string }
+  | { state: "unsupported_leave_type" };
+
+/** Liên kết đơn đã duyệt đủ 3 cấp vào bảng công, hoặc giữ ở hàng chờ an toàn. */
+export async function applyApprovedLeaveRecordToAttendance(
+  env: Env,
+  leave: ApprovedLeaveRecord,
+): Promise<AttendanceLeaveLink> {
+  if (leave.applied) return { state: "already_linked" };
+  const col = LEAVE_COL[leave.type_code];
+  if (!col) return { state: "unsupported_leave_type" };
+
+  const period = leave.from_date.slice(0, 7);
+  const row = await env.DB.prepare(
+    "SELECT * FROM attendance WHERE employee_id = ? AND period = ?",
+  ).bind(leave.employee_id, period).first<AttendanceRow & { id: number }>();
+  if (!row) return { state: "queued_missing_attendance", period };
+  if (row.locked) return { state: "queued_locked", period };
+
+  const cur = {
+    pn: Number(row.pn ?? 0), pb: Number(row.pb ?? 0), vr: Number(row.vr ?? 0),
+    pc: Number(row.pc ?? 0), pts: Number(row.pts ?? 0), pt: Number(row.pt ?? 0), tnld: Number(row.tnld ?? 0),
+  };
+  cur[col] = +(cur[col] + Number(leave.days)).toFixed(2);
+  const std = Number(row.std_days ?? 0);
+  const nc = Number(row.actual_days ?? 0);
+  const kp = Math.max(0, +(std - nc - cur.pn - cur.pb - cur.vr - cur.pc - cur.pts - cur.pt - cur.tnld).toFixed(2));
+  const leaveDays = +(cur.pc + cur.pt + cur.tnld).toFixed(2);
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE attendance SET pn = ?, pb = ?, vr = ?, pc = ?, pts = ?, pt = ?, tnld = ?, kp = ?, leave_days = ?, is_edited = 1 WHERE id = ?`,
+    ).bind(cur.pn, cur.pb, cur.vr, cur.pc, cur.pts, cur.pt, cur.tnld, kp, leaveDays, row.id),
+    env.DB.prepare("UPDATE leave_requests SET applied = 1 WHERE id = ? AND COALESCE(applied, 0) = 0").bind(leave.id),
+  ]);
+  return { state: "linked", column: col, days: leave.days, period };
+}
+
 /**
  * GET /api/attendance/leave-suggestions?period=YYYY-MM
  * Các đơn nghỉ ĐÃ DUYỆT trong kỳ nhưng CHƯA áp vào bảng chấm công — để HR xác nhận.
@@ -228,41 +280,15 @@ export async function applyLeaveToAttendance(request: Request, env: Env): Promis
     "SELECT * FROM leave_requests WHERE id = ?",
   )
     .bind(body.leaveId)
-    .first<{ id: number; employee_id: number; type_code: string; days: number; from_date: string; status: string; applied: number | null }>();
+    .first<ApprovedLeaveRecord>();
   if (!leave) return error("Không tìm thấy đơn nghỉ", 404);
   if (leave.status !== "approved") return error("Đơn chưa được duyệt xong", 409);
-  if (leave.applied) return json({ success: true, alreadyApplied: true });
-  const col = LEAVE_COL[leave.type_code];
-  if (!col) return error("Loại nghỉ này không áp vào chấm công", 400);
-
-  const period = leave.from_date.slice(0, 7); // YYYY-MM
-  const row = await env.DB.prepare(
-    "SELECT * FROM attendance WHERE employee_id = ? AND period = ?",
-  )
-    .bind(leave.employee_id, period)
-    .first<AttendanceRow & { id: number }>();
-  if (!row) return error(`Chưa có dòng chấm công kỳ ${period} cho nhân viên này. Hãy nhập chấm công trước.`, 409);
-  if (row.locked) return error("Kỳ chấm công đã bị khóa", 423);
-
-  const cur = {
-    pn: Number(row.pn ?? 0), pb: Number(row.pb ?? 0), vr: Number(row.vr ?? 0),
-    pc: Number(row.pc ?? 0), pts: Number(row.pts ?? 0), pt: Number(row.pt ?? 0), tnld: Number(row.tnld ?? 0),
-  };
-  cur[col] = +(cur[col] + Number(leave.days)).toFixed(2);
-
-  const std = Number(row.std_days ?? 0);
-  const nc = Number(row.actual_days ?? 0);
-  const kp = Math.max(0, +(std - nc - cur.pn - cur.pb - cur.vr - cur.pc - cur.pts - cur.pt - cur.tnld).toFixed(2));
-  const leaveDays = +(cur.pc + cur.pt + cur.tnld).toFixed(2);
-
-  await env.DB.prepare(
-    `UPDATE attendance SET pn = ?, pb = ?, vr = ?, pc = ?, pts = ?, pt = ?, tnld = ?, kp = ?, leave_days = ?, is_edited = 1 WHERE id = ?`,
-  )
-    .bind(cur.pn, cur.pb, cur.vr, cur.pc, cur.pts, cur.pt, cur.tnld, kp, leaveDays, row.id)
-    .run();
-  await env.DB.prepare("UPDATE leave_requests SET applied = 1 WHERE id = ?").bind(leave.id).run();
-
-  return json({ success: true, column: col, days: leave.days, period });
+  const link = await applyApprovedLeaveRecordToAttendance(env, leave);
+  if (link.state === "queued_missing_attendance") return error(`Chưa có dòng chấm công kỳ ${link.period} cho nhân viên này. Hãy nhập chấm công trước.`, 409);
+  if (link.state === "queued_locked") return error("Kỳ chấm công đã bị khóa", 423);
+  if (link.state === "unsupported_leave_type") return error("Loại nghỉ này không áp vào chấm công", 400);
+  if (link.state === "already_linked") return json({ success: true, alreadyApplied: true });
+  return json({ success: true, column: link.column, days: link.days, period: link.period });
 }
 
 /**
