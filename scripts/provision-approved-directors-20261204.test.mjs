@@ -1,8 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { APPROVED, planProvisioning, buildProvisionSql } from './provision-approved-directors-20261204.mjs';
+import { APPROVED, planProvisioning, buildProvisionSql, buildInitialPasswordSql, applyInitialPasswords, INITIAL_HASHES } from './provision-approved-directors-20261204.mjs';
 
 const employees = () => APPROVED.map((p, i) => ({ ...p, id: i + 1, position: 'Giám đốc', status: 'Đang làm việc', resign_date: null }));
+test('temporary reset is bounded, hashed and invalidates sessions', () => {
+  assert.equal(new Set(INITIAL_HASHES).size, 3);
+  assert.ok(INITIAL_HASHES.every(h => /^pbkdf2\$100000\$[a-f0-9]{32}\$[a-f0-9]{64}$/.test(h)));
+  const sql = buildInitialPasswordSql('2026-12-11T02:00:00.000Z');
+  assert.ok(sql.includes('must_change_password = 1'));
+  assert.ok(sql.includes('token_version = COALESCE(token_version, 0) + 1'));
+  assert.ok(sql.includes('NOT EXISTS'));
+  assert.ok(APPROVED.every(p => sql.includes(p.phone)));
+});
+test('a completed reset never overwrites the new password on rerun', () => {
+  let calls = 0;
+  applyInitialPasswords(() => { calls++; return APPROVED.map((p, i) => ({id: i + 1, phone: p.phone, reset_done: 1})); });
+  assert.equal(calls, 1);
+});
+test('reset fails closed when an approved director is missing', () => {
+  let calls = 0;
+  assert.throws(() => applyInitialPasswords(() => { calls++; return []; }));
+  assert.equal(calls, 1);
+});
 test('plans exactly three approved employees without inventing phone numbers', () => {
   const plan = planProvisioning(employees(), []);
   assert.equal(plan.length, 3);

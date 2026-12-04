@@ -10,6 +10,13 @@ export const APPROVED = [
 ];
 const ACTION = 'grant_approved_director_20261204';
 const RESET_REQUIRED = '!admin-reset-required!';
+const RESET_ACTION = 'owner_approved_director_initial_password_20261204';
+// Separate salted PBKDF2 hashes; no plaintext temporary password is committed.
+export const INITIAL_HASHES = [
+  'pbkdf2$100000$19207264b676a5f8ef58a0ed3f2660da$e7fbb74a03192229b18c4c3a09adf8eb9e68d79cb84cde0059b70a7646d67c8d',
+  'pbkdf2$100000$1ebde855f6eeaa5df8697ffbb2ab49b9$278c8a9d1ee70268f4fcff1917d1d64935430ad8e5634b910a61b888c88b8010',
+  'pbkdf2$100000$c072418f8744328b6f0baa230d18ad77$ba8de8b349f94ebbe093eb5bea417b927f95c7caa2286cf207ff4222488531d3',
+];
 const quote = value => `'${String(value).replaceAll("'", "''")}'`;
 const nameKey = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/\s+/g, ' ').trim();
 const phoneKey = value => String(value ?? '').replace(/\s+/g, '');
@@ -55,6 +62,37 @@ function query(sql) {
   return result.flatMap(r => r.results ?? []);
 }
 
+export function buildInitialPasswordSql(expiresAt) {
+  const phones = APPROVED.map(p => quote(p.phone)).join(',');
+  const cases = APPROVED.map((p, i) => `WHEN ${quote(p.phone)} THEN ${quote(INITIAL_HASHES[i])}`).join(' ');
+  return `UPDATE users SET
+  password_hash = CASE phone ${cases} END,
+  must_change_password = 1,
+  temporary_password_expires_at = ${quote(expiresAt)},
+  token_version = COALESCE(token_version, 0) + 1,
+  updated_at = datetime('now')
+WHERE phone IN (${phones}) AND account_type = 'director' AND role = 'lead' AND active = 1
+AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = ${quote(RESET_ACTION)} AND a.entity = 'users' AND a.entity_id = CAST(users.id AS TEXT));`;
+}
+
+export function applyInitialPasswords(runQuery = query) {
+  const phones = APPROVED.map(p => quote(p.phone)).join(',');
+  // A completed one-time reset never runs again, even after the user changes it.
+  const before = runQuery(`SELECT u.id, u.phone, EXISTS (SELECT 1 FROM audit_log a WHERE a.action = ${quote(RESET_ACTION)} AND a.entity = 'users' AND a.entity_id = CAST(u.id AS TEXT)) AS reset_done FROM users u WHERE u.phone IN (${phones}) AND u.account_type = 'director' AND u.role = 'lead' AND u.active = 1`);
+  if (before.length !== 3) throw new Error('Chưa đủ ba tài khoản Giám đốc hợp lệ để đặt mật khẩu.');
+  const pending = before.filter(u => !u.reset_done);
+  if (!pending.length) return;
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  runQuery(buildInitialPasswordSql(expiresAt));
+  const conditions = APPROVED.map((p, i) => `(phone = ${quote(p.phone)} AND password_hash = ${quote(INITIAL_HASHES[i])})`).join(' OR ');
+  const verified = runQuery(`SELECT id, phone FROM users WHERE must_change_password = 1 AND temporary_password_expires_at = ${quote(expiresAt)} AND (${conditions})`);
+  if (pending.some(u => !verified.some(v => v.id === u.id && v.phone === u.phone))) throw new Error('Chưa xác minh đủ mật khẩu tạm và yêu cầu đổi mật khẩu.');
+  runQuery(`INSERT INTO audit_log (user_id, action, entity, entity_id, after_data)
+SELECT NULL, ${quote(RESET_ACTION)}, 'users', CAST(u.id AS TEXT), json_object('approved_by', 'Huy Vu / Telegram 7515048525', 'must_change_password', 1, 'sessions_revoked', 1)
+FROM users u WHERE u.phone IN (${phones}) AND u.must_change_password = 1 AND u.temporary_password_expires_at = ${quote(expiresAt)}
+AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = ${quote(RESET_ACTION)} AND a.entity = 'users' AND a.entity_id = CAST(u.id AS TEXT));`);
+}
+
 export function main() {
   const employees = query('SELECT id, name, phone, position, status, resign_date FROM employees');
   const users = query('SELECT id, employee_id, phone, role, account_type, display_name, active FROM users');
@@ -68,9 +106,9 @@ FROM users u WHERE u.phone IN (${phones}) AND u.account_type = 'director'
 AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = ${quote(ACTION)} AND a.entity = 'users' AND a.entity_id = CAST(u.id AS TEXT));`);
   const after = query(`SELECT phone, employee_id, role, account_type, active, CASE WHEN password_hash = ${quote(RESET_REQUIRED)} THEN 1 ELSE 0 END AS needs_initial_password FROM users WHERE phone IN (${phones})`);
   if (after.length !== 3 || plan.some(p => !after.some(u => u.phone === p.phone && u.employee_id === p.employeeId && u.role === 'lead' && u.account_type === 'director' && u.active === 1))) throw new Error('Chưa xác minh đủ 3 tài khoản Giám đốc.');
+  applyInitialPasswords();
   const summary = ['## Cấp quyền Giám đốc theo duyệt ngày 04/12/2026', '', ...plan.map(p => {
-    const u = after.find(row => row.phone === p.phone);
-    return `- ${p.name}: đã xác minh quyền Giám đốc (${p.employeeId == null ? 'tài khoản độc lập, không có hồ sơ nhân viên' : 'đã liên kết đúng hồ sơ'}); ${u.needs_initial_password ? 'IT cần Đặt lại MK để cấp mật khẩu đầu tiên.' : 'giữ nguyên mật khẩu/trạng thái đổi mật khẩu hiện có.'}`;
+    return `- ${p.name}: đã xác minh quyền Giám đốc (${p.employeeId == null ? 'tài khoản độc lập, không có hồ sơ nhân viên' : 'đã liên kết đúng hồ sơ'}); đã áp dụng một lần mật khẩu tạm do Huy chỉ định, bắt buộc đổi trước khi dùng app.`;
   }), '', 'Không cấp quyền Admin/IT. Không thay đổi bảng công, lương hoặc tài khoản ngoài danh sách.'].join('\n');
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
