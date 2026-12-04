@@ -78,7 +78,10 @@ AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = ${quote(ACTION)} AND 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try { main(); } catch (error) {
     // Do not print child-process stdout/stderr, which may contain connection details.
-    console.error(error.code || error.status ? 'Không hoàn tất truy cập D1; kiểm tra quyền Cloudflare của repository.' : error.message);
+    const message = error.code || error.status ? 'Không hoàn tất truy cập D1; kiểm tra quyền Cloudflare của repository.' : error.message;
+    console.error(message);
+    if (process.env.GITHUB_ACTIONS) console.error(`::error title=Director provisioning::${message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Chưa hoàn tất cấp quyền\n\n${message}\n`);
     process.exitCode = 1;
   }
 }
