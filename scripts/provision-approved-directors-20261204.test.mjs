@@ -9,8 +9,12 @@ test('plans exactly three approved employees without inventing phone numbers', (
   assert.deepEqual(plan.map(p => p.phone), APPROVED.map(p => p.phone));
   assert.ok(plan.every(p => !p.existing));
 });
-test('rejects missing, duplicate, departed or mismatched employee profiles', () => {
-  assert.throws(() => planProvisioning(employees().slice(1), []));
+test('allows approved independent directors without fabricating employee profiles', () => {
+  const plan = planProvisioning([], []);
+  assert.ok(plan.every(p => p.employeeId === null));
+  assert.ok(buildProvisionSql(plan).includes("(null, '0909185730'"));
+});
+test('rejects duplicate, departed or mismatched employee profiles', () => {
   assert.throws(() => planProvisioning([...employees(), employees()[0]], []));
   for (const change of [{ phone: '0900000000' }, { status: 'Nghỉ việc' }, { resign_date: '2026-12-01' }]) {
     const rows = employees(); Object.assign(rows[0], change);
@@ -24,6 +28,7 @@ test('refuses account collisions and existing IT privileges before writing', () 
   assert.throws(() => planProvisioning(employees(), [{ ...row, employee_id: 2 }]));
   assert.throws(() => planProvisioning(employees(), [row, { ...row, id: 10, phone: '0900000000' }]));
   assert.throws(() => planProvisioning(employees(), [{ ...row, employee_id: null, display_name: 'Người khác' }]));
+  assert.throws(() => planProvisioning([{id: 99, name: 'Người khác', phone: APPROVED[0].phone}], []));
 });
 test('one UPSERT preserves existing credentials and does not touch attendance/payroll', () => {
   const sql = buildProvisionSql(planProvisioning(employees(), []));

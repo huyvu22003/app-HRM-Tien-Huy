@@ -17,19 +17,20 @@ const phoneKey = value => String(value ?? '').replace(/\s+/g, '');
 export function planProvisioning(employees, users) {
   return APPROVED.map(person => {
     const matches = employees.filter(e => nameKey(e.name) === nameKey(person.name));
-    if (matches.length !== 1) throw new Error(`${person.name}: cần đúng một hồ sơ khớp họ tên, tìm thấy ${matches.length}.`);
+    if (matches.length > 1) throw new Error(`${person.name}: có nhiều hồ sơ khớp họ tên; cần đối soát trước.`);
     const employee = matches[0];
-    if (phoneKey(employee.phone) !== person.phone) throw new Error(`${person.name}: số điện thoại trong hồ sơ khác số Huy xác nhận.`);
-    if (employee.resign_date || nameKey(employee.status).includes('nghi viec')) throw new Error(`${person.name}: hồ sơ đã nghỉ việc; chưa thay đổi tài khoản.`);
-    const related = users.filter(u => u.phone === person.phone || u.employee_id === employee.id);
+    if (employees.some(e => phoneKey(e.phone) === person.phone && e.id !== employee?.id)) throw new Error(`${person.name}: số điện thoại đã thuộc hồ sơ khác.`);
+    if (employee && phoneKey(employee.phone) !== person.phone) throw new Error(`${person.name}: số điện thoại trong hồ sơ khác số Huy xác nhận.`);
+    if (employee && (employee.resign_date || nameKey(employee.status).includes('nghi viec'))) throw new Error(`${person.name}: hồ sơ đã nghỉ việc; chưa thay đổi tài khoản.`);
+    const related = users.filter(u => u.phone === person.phone || (employee && u.employee_id === employee.id));
     if (related.length > 1) throw new Error(`${person.name}: có nhiều tài khoản liên quan; cần đối soát trước.`);
     const user = related[0];
     if (user) {
-      if (user.phone !== person.phone || (user.employee_id != null && user.employee_id !== employee.id)) throw new Error(`${person.name}: liên kết tài khoản không khớp hồ sơ.`);
+      if (user.phone !== person.phone || (user.employee_id != null && user.employee_id !== employee?.id)) throw new Error(`${person.name}: liên kết tài khoản không khớp hồ sơ.`);
       if (user.employee_id == null && nameKey(user.display_name) !== nameKey(person.name)) throw new Error(`${person.name}: tài khoản chưa liên kết và chưa xác minh được tên.`);
       if (user.role === 'super' && user.account_type !== 'director') throw new Error(`${person.name}: đang có quyền IT; không tự ý thay quyền.`);
     }
-    return { ...person, employeeId: employee.id, title: employee.position?.trim() || 'Giám đốc', existing: Boolean(user) };
+    return { ...person, employeeId: employee?.id ?? null, title: employee?.position?.trim() || 'Giám đốc', existing: Boolean(user) };
   });
 }
 
@@ -69,7 +70,7 @@ AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = ${quote(ACTION)} AND 
   if (after.length !== 3 || plan.some(p => !after.some(u => u.phone === p.phone && u.employee_id === p.employeeId && u.role === 'lead' && u.account_type === 'director' && u.active === 1))) throw new Error('Chưa xác minh đủ 3 tài khoản Giám đốc.');
   const summary = ['## Cấp quyền Giám đốc theo duyệt ngày 04/12/2026', '', ...plan.map(p => {
     const u = after.find(row => row.phone === p.phone);
-    return `- ${p.name}: đã xác minh quyền Giám đốc; ${u.needs_initial_password ? 'IT cần Đặt lại MK để cấp mật khẩu đầu tiên.' : 'giữ nguyên mật khẩu/trạng thái đổi mật khẩu hiện có.'}`;
+    return `- ${p.name}: đã xác minh quyền Giám đốc (${p.employeeId == null ? 'tài khoản độc lập, không có hồ sơ nhân viên' : 'đã liên kết đúng hồ sơ'}); ${u.needs_initial_password ? 'IT cần Đặt lại MK để cấp mật khẩu đầu tiên.' : 'giữ nguyên mật khẩu/trạng thái đổi mật khẩu hiện có.'}`;
   }), '', 'Không cấp quyền Admin/IT. Không thay đổi bảng công, lương hoặc tài khoản ngoài danh sách.'].join('\n');
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
