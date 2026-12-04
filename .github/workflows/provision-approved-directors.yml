@@ -1,0 +1,31 @@
+name: Provision approved director accounts
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/provision-approved-directors.yml'
+      - 'scripts/provision-approved-directors-20261204.mjs'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: provision-approved-directors-20261204
+  cancel-in-progress: false
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install existing API tooling
+        run: npm ci
+        working-directory: api
+      - name: Test provisioning guards
+        run: node --test scripts/provision-approved-directors-20261204.test.mjs
+      - name: Grant only the three approved director accounts
+        run: node scripts/provision-approved-directors-20261204.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
