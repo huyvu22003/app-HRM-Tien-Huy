@@ -1,6 +1,7 @@
 import type { Env } from "../middleware/auth";
 import { json, error, readJson } from "../utils";
 import { getActorEmployeeScope } from "./access-scope";
+import { getItSelfieTester, getTodayItSelfieTest, saveItSelfieTest, canReadItTestPhoto } from './it-selfie-test';
 
 interface CheckinEmployee {
   id: number;
@@ -46,6 +47,8 @@ function dataUrlToBytes(dataUrl: string): { bytes: ArrayBuffer; type: string } |
 
 /** GET /api/attendance/checkin/today — trạng thái chấm công hôm nay của người đăng nhập. */
 export async function getTodayCheckin(_request: Request, env: Env, userId: number): Promise<Response> {
+  const tester = await getItSelfieTester(env, userId);
+  if (tester) return getTodayItSelfieTest(env, tester);
   const employee = await employeeOf(env, userId);
   if (!employee) return json({ data: null, enabled: false });
   const row = await env.DB.prepare("SELECT * FROM checkins WHERE employee_id = ? AND date = ?")
@@ -81,6 +84,8 @@ export function validateFaceProof(body: Pick<CheckinBody, "faceSimilarity" | "fa
  * Ảnh lưu R2 (nếu bật); nếu R2 chưa bật vẫn ghi nhận giờ + toạ độ.
  */
 export async function saveCheckin(request: Request, env: Env, userId: number): Promise<Response> {
+  const tester = await getItSelfieTester(env, userId);
+  if (tester) return saveItSelfieTest(request, env, tester);
   const employee = await employeeOf(env, userId);
   if (!employee) return error("Tài khoản chưa gắn nhân viên đang làm việc", 404);
   if (!employee.photo_url) return error("Hồ sơ nhân viên chưa có ảnh khuôn mặt chuẩn", 400);
@@ -167,6 +172,7 @@ export async function listCheckins(request: Request, env: Env, userId = 0, role 
 
 /** GET /api/checkin-photos/:key — phục vụ ảnh chấm công (yêu cầu đăng nhập). */
 export async function serveCheckinPhoto(_request: Request, env: Env, key: string, userId = 0, role = ""): Promise<Response> {
+  if (key.startsWith('it-selfie-test-') && !await canReadItTestPhoto(env, key, userId)) return error('Không có quyền xem ảnh thử này.', 403);
   if (role === "lead") {
     const actor = await getActorEmployeeScope(env, userId);
     const allowed = actor.departmentId == null ? null : await env.DB.prepare(

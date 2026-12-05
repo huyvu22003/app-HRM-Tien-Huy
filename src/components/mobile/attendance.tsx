@@ -12,6 +12,7 @@ import { useQuery } from "@/lib/hooks";
 import { fetchTodayCheckin, saveCheckin, type ApiCheckin } from "@/lib/api";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { type Go, todayLabel } from "./nav";
+import { ItSelfieTest } from './it-selfie-test';
 
 const WORKPLACE = "Xưởng Cơ khí Tiến Huy — Xưởng A";
 type Geo = { lat: number; lng: number; acc: number } | null;
@@ -28,7 +29,7 @@ function fmtCoord(lat: number, lng: number) {
 export function MobileCheckIn({ go }: { go: Go }) {
   const { data: todayData, isLoading, error, refetch } = useQuery(() => fetchTodayCheckin(), []);
 
-  if (isLoading) {
+  if (isLoading && !todayData) {
     return (
       <div className="flex h-full flex-col">
         <MHeader title="Chấm công khuôn mặt" subtitle={todayLabel()} />
@@ -60,6 +61,11 @@ export function MobileCheckIn({ go }: { go: Go }) {
       </div>
     );
   }
+  if (todayData.testMode) {
+    return <ItSelfieTest go={go} referencePhotoUrl={todayData.referencePhotoUrl} refetchToday={refetch}>
+      {(reference) => <MobileCheckInEnabled go={go} today={todayData.data} refetchToday={refetch} referencePhotoUrl={reference} testMode />}
+    </ItSelfieTest>;
+  }
   if (!todayData.referencePhotoUrl) {
     return (
       <div className="flex h-full flex-col">
@@ -80,7 +86,8 @@ export function MobileCheckIn({ go }: { go: Go }) {
   return <MobileCheckInEnabled go={go} today={todayData.data} refetchToday={refetch} referencePhotoUrl={todayData.referencePhotoUrl} />;
 }
 
-function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl }: { go: Go; today: ApiCheckin | null; refetchToday: () => void; referencePhotoUrl: string }) {
+function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, testMode = false }: { go: Go; today: ApiCheckin | null; refetchToday: () => void; referencePhotoUrl: string; testMode?: boolean }) {
+  const workplace = testMode ? 'Chấm thử IT — không tính công' : WORKPLACE;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [step, setStep] = useState<Step>("capture");
@@ -91,6 +98,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl }: { 
   const [stamp, setStamp] = useState<{ time: string; date: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [savedMode, setSavedMode] = useState<'in' | 'out' | null>(null);
   const [faceCheck, setFaceCheck] = useState<FaceCheck>({ similarity: 0, real: 0, live: 0, blinkVerified: false, verified: false, message: "Đang tải bộ nhận diện khuôn mặt…" });
   const faceProofRef = useRef<FaceProof | null>(null);
   const faceVerifiedAtRef = useRef(0);
@@ -244,7 +252,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl }: { 
     ctx.fillRect(pad, canvas.height - pad - 70, canvas.width - pad * 2, 62);
     ctx.fillStyle = "#fff";
     ctx.font = `600 ${Math.round(canvas.width * 0.028)}px 'Be Vietnam Pro', sans-serif`;
-    ctx.fillText(WORKPLACE, pad + 12, canvas.height - pad - 44);
+    ctx.fillText(workplace, pad + 12, canvas.height - pad - 44);
     ctx.font = `500 ${Math.round(canvas.width * 0.024)}px 'IBM Plex Mono', monospace`;
     ctx.fillText(geo ? `${fmtCoord(geo.lat, geo.lng)} · ${date} ${time}` : `${date} ${time}`, pad + 12, canvas.height - pad - 20);
     setPhoto(canvas.toDataURL("image/jpeg", 0.85));
@@ -259,19 +267,24 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl }: { 
     setSaving(true);
     setSaveErr(null);
     try {
-      await saveCheckin({
+      const result = await saveCheckin({
         type: mode,
         time: stamp.time,
         lat: geo.lat,
         lng: geo.lng,
         accuracy: geo.acc,
-        workplace: WORKPLACE,
+        workplace,
         photo,
         faceSimilarity: proof.similarity,
         faceReal: proof.real,
         faceLive: proof.live,
         blinkVerified: proof.blinkVerified,
       });
+      setSavedMode(mode);
+      if (testMode && result.data) {
+        const savedTime = mode === 'out' ? result.data.time_out : result.data.time_in;
+        if (savedTime) setStamp({ time: savedTime, date: result.data.date.split('-').reverse().join('/') });
+      }
       refetchToday();
       setStep("done");
       stopCam();
@@ -291,10 +304,11 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl }: { 
         <MBody>
           <div className="flex flex-col items-center pt-10 text-center">
             <div className="flex h-20 w-20 items-center justify-center rounded-full bg-[var(--color-success-bg)]"><Check size={40} className="text-[var(--color-success)]" /></div>
-            <div className="mt-5 text-[19px] font-extrabold text-[var(--color-text-primary)]">Chấm công hoàn thành</div>
+            <div className="mt-5 text-[19px] font-extrabold text-[var(--color-text-primary)]">{testMode ? 'Chấm thử thành công' : 'Chấm công hoàn thành'}</div>
+            {testMode && <div className="mt-2 text-[12px] text-amber-800">Đã lưu vào Lịch sử thử, không tính công hoặc lương.</div>}
             <div className="mt-1 text-[13px] font-semibold text-[var(--color-success)]">Đã xác thực đúng khuôn mặt và vị trí GPS</div>
-            <div className={`${mono} mt-1 text-[15px] text-[var(--color-text-muted)]`}>Giờ {mode === "out" ? "ra" : "vào"} {stamp?.time} · {todayLabel()}</div>
-            <div className="mt-1 text-[12.5px] text-[var(--color-text-muted)]">{WORKPLACE}</div>
+            <div className={`${mono} mt-1 text-[15px] text-[var(--color-text-muted)]`}>Giờ {(savedMode ?? mode) === "out" ? "ra" : "vào"} {stamp?.time} · {todayLabel()}</div>
+            <div className="mt-1 text-[12.5px] text-[var(--color-text-muted)]">{workplace}</div>
             {photo && <img src={photo} alt="Ảnh chấm công" className="mt-6 w-full rounded-[16px]" />}
             <div className="mt-6 w-full"><MButton onClick={() => go("home")}>Về trang chủ</MButton></div>
           </div>
@@ -314,11 +328,11 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl }: { 
               <div className="absolute right-3 top-3"><MBadge tone="success"><Check size={13} /> Khớp {Math.round(faceCheck.similarity * 100)}%</MBadge></div>
             </div>
             <MCard className="px-4">
-              <Row icon={<ScanFace size={18} className="text-[var(--color-success)]" />} label="Đối chiếu ảnh hồ sơ" value={`${Math.round(faceCheck.similarity * 100)}%`} ok />
+              <Row icon={<ScanFace size={18} className="text-[var(--color-success)]" />} label={testMode ? 'Đối chiếu ảnh mẫu thử' : 'Đối chiếu ảnh hồ sơ'} value={`${Math.round(faceCheck.similarity * 100)}%`} ok />
               <Row icon={<Camera size={18} className="text-[var(--color-success)]" />} label="Khuôn mặt trực tiếp" value="Đã xác nhận" ok />
               <Row icon={<Check size={18} className="text-[var(--color-success)]" />} label="Chớp mắt" value="Đã xác nhận" ok />
               <Row icon={<LocateFixed size={18} className="text-[var(--color-success)]" />} label="Vị trí GPS" value={geo ? "Đã ghi nhận" : "Chưa xác định"} ok={!!geo} />
-              <Row icon={<Clock size={18} className="text-[var(--color-accent)]" />} label="Giờ vào" value={`${stamp?.time} · ${late ? "Trễ" : "Đúng giờ"}`} last />
+              <Row icon={<Clock size={18} className="text-[var(--color-accent)]" />} label={testMode ? 'Giờ thử' : 'Giờ vào'} value={testMode ? stamp?.time || '—' : `${stamp?.time} · ${late ? "Trễ" : "Đúng giờ"}`} last />
             </MCard>
             {saveErr && <div className="rounded-[10px] bg-[var(--color-danger-bg)] px-3 py-2 text-[12px] text-[var(--color-danger)]">{saveErr}</div>}
             <div className="flex gap-2.5">
@@ -338,7 +352,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl }: { 
         <MBody>
           <MCard className="flex flex-col items-center gap-2 p-8 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--color-success-bg)]"><Check size={32} className="text-[var(--color-success)]" /></div>
-            <div className="mt-2 text-[15px] font-bold">Đã chấm công đủ hôm nay</div>
+            <div className="mt-2 text-[15px] font-bold">{testMode ? 'Đã thử đủ vào/ra hôm nay' : 'Đã chấm công đủ hôm nay'}</div>
             <div className={`${mono} text-[13px] text-[var(--color-text-muted)]`}>Vào {today?.time_in} · Ra {today?.time_out}</div>
           </MCard>
         </MBody>
@@ -349,7 +363,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl }: { 
   return (
     <div className="flex h-full flex-col">
       <MHeader
-        title="Chấm công"
+        title={testMode ? 'Chấm thử khuôn mặt' : 'Chấm công'}
         subtitle={mode === "out" ? `Đã vào lúc ${today?.time_in} · ${todayLabel()}` : todayLabel()}
         right={<MBadge tone={geo ? "success" : "warning"}><MapPin size={13} /> {geo ? "Định vị đang bật" : "Đang định vị"}</MBadge>}
       />

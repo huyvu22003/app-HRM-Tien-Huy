@@ -6,6 +6,8 @@ import { fetchCheckins, loadCheckinPhoto, type ApiCheckinRecord } from "@/lib/ap
 import { useQuery } from "@/lib/hooks";
 import { formatDate } from "@/lib/utils";
 import { DateField } from "@/components/ui/date-field";
+import { useAuth } from '@/lib/auth-context';
+import { MobileCheckIn } from '@/components/mobile/attendance';
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
@@ -40,6 +42,9 @@ function PhotoThumb({ photoKey, onOpen }: { photoKey: string | null; onOpen: (ur
 }
 
 export function CheckinLogScreen() {
+  const { user } = useAuth();
+  const [testOpen, setTestOpen] = useState(false);
+  const canTest = user?.role === 'super' && user.phone === '0937454099';
   const [date, setDate] = useState(todayISO());
   const [zoom, setZoom] = useState<string | null>(null);
   const { data, isLoading } = useQuery(() => fetchCheckins(date), [date]);
@@ -57,6 +62,8 @@ export function CheckinLogScreen() {
           <DateField value={date} onChange={setDate} className="h-9 w-40 rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] outline-none focus:border-[var(--color-accent)]" />
         </div>
       </div>
+
+      {canTest && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-[13px] text-amber-950"><div><b>Chấm thử riêng cho IT</b><div className="mt-1 text-[12px]">Có lịch sử thử riêng; không vào bảng công, lương hoặc số người có mặt.</div></div><button type="button" onClick={() => setTestOpen(true)} className="rounded-lg bg-amber-900 px-4 py-2 font-semibold text-white">Mở chấm thử / Lịch sử thử</button></div>}
 
       <div className="overflow-x-auto rounded-[14px] border border-[var(--color-border)] bg-white">
         {isLoading ? (
@@ -110,6 +117,7 @@ export function CheckinLogScreen() {
         )}
       </div>
 
+      {testOpen && <div role="dialog" aria-label="Chấm thử khuôn mặt riêng cho IT" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-5"><div className="relative flex h-[90dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-2xl bg-white pt-10"><button type="button" aria-label="Đóng chấm thử" onClick={() => setTestOpen(false)} className="absolute right-3 top-2 z-10 rounded bg-slate-100 px-3 py-1 text-[12px]">Đóng</button><div className="min-h-0 flex-1"><MobileCheckIn go={() => setTestOpen(false)} /></div></div></div>}
       {zoom && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-6" onClick={() => setZoom(null)}>
           <div className="relative max-h-full max-w-3xl" onClick={(e) => e.stopPropagation()}>

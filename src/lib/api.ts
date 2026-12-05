@@ -608,7 +608,19 @@ export interface ApiCheckin {
 
 /** Trạng thái chấm công hôm nay của người đăng nhập. */
 export function fetchTodayCheckin() {
-  return api.get<{ data: ApiCheckin | null; enabled: boolean; referencePhotoUrl: string | null }>("/attendance/checkin/today");
+  return api.get<{ data: ApiCheckin | null; enabled: boolean; referencePhotoUrl: string | null; testMode?: boolean }>("/attendance/checkin/today");
+}
+
+export function fetchItSelfieTests() {
+  return api.get<{ data: ApiCheckin[]; testMode: boolean }>('/attendance/checkin/tests');
+}
+
+export function uploadItSelfieTestReference(photo: string) {
+  return api.post<{ success: boolean }>('/attendance/checkin/test-reference', { photo });
+}
+
+export function deleteItSelfieTests() {
+  return api.delete<{ success: boolean; deleted: number }>('/attendance/checkin/tests');
 }
 
 export interface ApiCheckinRecord extends ApiCheckin {

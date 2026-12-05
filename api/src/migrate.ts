@@ -381,6 +381,14 @@ const STEPS: { id: string; run: (env: Env) => Promise<void> }[] = [
       await addColumn(env, "leave_requests", "rejection_reason", "TEXT");
     },
   },
+  {
+    id: '033_isolated_it_selfie_test',
+    run: async (env) => {
+      // Physically separate test data: no changes to checkins/attendance/payroll.
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS selfie_test_profiles (user_id INTEGER PRIMARY KEY, photo_key TEXT NOT NULL, updated_at TEXT DEFAULT (datetime('now')))");
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS selfie_test_checkins (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, date TEXT NOT NULL, time_in TEXT, time_out TEXT, lat REAL, lng REAL, accuracy REAL, photo_key TEXT, photo_out_key TEXT, workplace TEXT, face_similarity REAL, face_real REAL, face_live REAL, created_at TEXT DEFAULT (datetime('now')), UNIQUE(user_id, date))");
+    },
+  },
 ];
 
 /** Áp các bước migrate còn thiếu (một lần cho mỗi isolate). */

@@ -15,6 +15,7 @@ import {
 } from "./handlers/departments";
 import { listAttendance, updateAttendance, importAttendance, listAttendancePeriods, listLeaveSuggestions, applyLeaveToAttendance, listCheckupSuggestions, applyCheckupToAttendance } from "./handlers/attendance";
 import { getTodayCheckin, saveCheckin, serveCheckinPhoto, listCheckins } from "./handlers/checkin";
+import { uploadItTestReference, listItSelfieTests, deleteItSelfieTests } from './handlers/it-selfie-test';
 import { getNotifications } from "./handlers/notifications";
 import { listReports, createReport, verifyReport } from "./handlers/reports";
 import { listOvertimeDaily, saveOvertimeDaily } from "./handlers/overtime";
@@ -71,6 +72,8 @@ const AUTHZ: { m: string; re: RegExp; roles: readonly string[] }[] = [
   { m: "POST", re: /^\/api\/auth\/change-password$/, roles: R_ALL },
   { m: "POST", re: /^\/api\/leave\/requests$/, roles: R_ALL }, // nộp đơn nghỉ: tự phục vụ
   { m: "POST", re: /^\/api\/attendance\/checkin$/, roles: R_ALL }, // chấm công selfie: tự phục vụ
+  { m: 'POST', re: /^\/api\/attendance\/checkin\/test-reference$/, roles: R_SUPER },
+  { m: 'DELETE', re: /^\/api\/attendance\/checkin\/tests$/, roles: R_SUPER },
   { m: "POST", re: /^\/api\/reports$/, roles: R_ALL }, // nộp báo cáo ngày: tự phục vụ
   { m: "PUT", re: /^\/api\/reports\/\d+$/, roles: R_MANAGER }, // xác nhận báo cáo
   { m: "PUT", re: /^\/api\/leave\/requests\/\d+$/, roles: R_MANAGER }, // duyệt/từ chối
@@ -243,10 +246,13 @@ const worker = {
       if (method === "GET" && pathname === "/api/attendance/checkup-suggestions") return withCors(await listCheckupSuggestions(request, env));
       if (method === "POST" && pathname === "/api/attendance/apply-checkup") return withCors(await applyCheckupToAttendance(request, env));
       if (method === "GET" && pathname === "/api/checkins") return withCors(await listCheckins(request, env, userId, userRole));
+      if (method === 'POST' && pathname === '/api/attendance/checkin/test-reference') return withCors(await uploadItTestReference(request, env, userId));
+      if (method === 'GET' && pathname === '/api/attendance/checkin/tests') return withCors(await listItSelfieTests(request, env, userId));
+      if (method === 'DELETE' && pathname === '/api/attendance/checkin/tests') return withCors(await deleteItSelfieTests(request, env, userId));
       if (method === "GET" && pathname === "/api/attendance/checkin/today") return withCors(await getTodayCheckin(request, env, userId));
       if (method === "POST" && pathname === "/api/attendance/checkin") return withCors(await saveCheckin(request, env, userId));
       if (method === "GET" && pathname.startsWith("/api/checkin-photos/")) {
-        const key = pathname.slice("/api/checkin-photos/".length);
+        const key = decodeURIComponent(pathname.slice("/api/checkin-photos/".length));
         if (!key) return withCors(error("Thiếu key ảnh", 400));
         return withCors(await serveCheckinPhoto(request, env, key, userId, userRole));
       }
