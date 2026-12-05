@@ -10,7 +10,7 @@ Chế độ thử này chỉ dành cho tài khoản IT đã được Huy yêu c�
 
 ## Thử lần đầu
 
-1. Chọn **Ảnh mẫu**. Nếu chưa có ảnh, chọn một ảnh chính diện của Huy, chỉ có một khuôn mặt, rõ mắt và không bị che. Bấm **Lưu ảnh mẫu thử**.
+1. Chọn **Ảnh mẫu → Chụp ảnh mẫu bằng camera**, cho phép camera, nhìn chính diện rồi bấm **Chụp ảnh mẫu**. Kiểm tra ảnh, có thể **Chụp lại ảnh mẫu**, rồi bấm **Lưu ảnh mẫu thử**. Vẫn có thể chọn một ảnh có sẵn nếu muốn.
 2. Chọn **Chấm thử**, cho phép camera và vị trí khi trình duyệt hỏi.
 3. Nhìn thẳng camera và chớp mắt; chờ ứng dụng xác nhận khuôn mặt. Chụp và kiểm tra ảnh, sau đó bấm ghi nhận.
 4. Khi thấy **Chấm thử thành công**, chọn **Lịch sử thử** để xem giờ, tỷ lệ khớp và mở ảnh vừa chụp.

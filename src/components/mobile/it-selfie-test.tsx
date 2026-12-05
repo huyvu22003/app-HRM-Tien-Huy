@@ -6,6 +6,7 @@ import { deleteItSelfieTests, fetchItSelfieTests, loadCheckinPhoto, uploadItSelf
 import { useQuery } from '@/lib/hooks';
 import { MBody, MButton, MCard } from './primitives';
 import type { Go } from './nav';
+import { ReferenceCamera } from './reference-camera';
 
 async function resizeReference(file: File): Promise<string> {
   if (!file.type.startsWith('image/') || file.size > 10 * 1024 * 1024) throw new Error('Chọn ảnh dưới 10 MB, nhìn rõ một khuôn mặt.');
@@ -29,6 +30,7 @@ export function ItSelfieTest({ referencePhotoUrl, refetchToday, go, children }: 
 }) {
   const [tab, setTab] = useState<'camera' | 'history' | 'reference'>(referencePhotoUrl ? 'camera' : 'reference');
   const [candidate, setCandidate] = useState<string | null>(null);
+  const [referenceCameraOpen, setReferenceCameraOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
@@ -66,17 +68,21 @@ export function ItSelfieTest({ referencePhotoUrl, refetchToday, go, children }: 
       <div className="mt-1">Có lịch sử thử, không tính hiện diện, công hoặc lương.</div>
     </div>
     <div className="flex flex-none gap-1 border-b bg-white px-2 py-2">
-      {([{ key: 'camera', label: 'Chấm thử', icon: Camera }, { key: 'history', label: 'Lịch sử thử', icon: History }, { key: 'reference', label: 'Ảnh mẫu', icon: ImagePlus }] as const).map(item => <button type="button" key={item.key} onClick={() => { setTab(item.key); setMessage(null); }} className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-1 py-2 text-[12px] font-semibold ${tab === item.key ? 'bg-sky-100 text-sky-900' : 'text-slate-500'}`}><item.icon size={15} />{item.label}</button>)}
+      {([{ key: 'camera', label: 'Chấm thử', icon: Camera }, { key: 'history', label: 'Lịch sử thử', icon: History }, { key: 'reference', label: 'Ảnh mẫu', icon: ImagePlus }] as const).map(item => <button type="button" key={item.key} onClick={() => { setTab(item.key); setReferenceCameraOpen(false); setMessage(null); }} className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-1 py-2 text-[12px] font-semibold ${tab === item.key ? 'bg-sky-100 text-sky-900' : 'text-slate-500'}`}><item.icon size={15} />{item.label}</button>)}
     </div>
     {message && <div role="status" className="flex-none bg-slate-100 px-4 py-2 text-[12px]">{message}</div>}
     <div className="flex min-h-0 flex-1 flex-col">
       {tab === 'camera' && (referencePhotoUrl ? children(referencePhotoUrl) : <MBody><MCard className="p-5 text-[13px]">Chọn <b>Ảnh mẫu</b> và thêm ảnh chính diện của Huy trước khi chấm thử.</MCard></MBody>)}
       {tab === 'reference' && <MBody><MCard className="space-y-4 p-4">
         <div className="text-[15px] font-bold">Ảnh mẫu để so khuôn mặt</div>
-        <p className="text-[12px] text-slate-600">Chọn ảnh rõ một khuôn mặt, nhìn chính diện. Ảnh này chỉ dùng thử, không thay ảnh hồ sơ nhân viên.</p>
-        {(candidate || referencePhotoUrl) && <img alt="Ảnh mẫu thử của IT" src={candidate || referencePhotoUrl || ''} className="mx-auto max-h-56 rounded-xl object-contain" />}
-        <input type="file" accept="image/*" onChange={choose} disabled={busy} className="w-full text-[12px]" aria-label="Chọn ảnh mẫu khuôn mặt" />
-        <MButton onClick={saveReference} disabled={busy || !candidate} className="w-full">{busy && <Loader2 size={16} className="animate-spin" />}Lưu ảnh mẫu thử</MButton>
+        <p className="text-[12px] text-slate-600">Chụp hoặc chọn ảnh rõ một khuôn mặt, nhìn chính diện. Ảnh này chỉ dùng thử, không thay ảnh hồ sơ nhân viên.</p>
+        {referenceCameraOpen ? <ReferenceCamera onCapture={(photo) => { setCandidate(photo); setReferenceCameraOpen(false); setMessage('Đã chụp ảnh. Kiểm tra ảnh rồi bấm Lưu ảnh mẫu thử.'); }} onCancel={() => setReferenceCameraOpen(false)} /> : <>
+          {(candidate || referencePhotoUrl) && <img alt="Ảnh mẫu thử của IT" src={candidate || referencePhotoUrl || ''} className="mx-auto max-h-56 rounded-xl object-contain" />}
+          <MButton tone="ghost" onClick={() => { setMessage(null); setReferenceCameraOpen(true); }} disabled={busy} className="w-full"><Camera size={17} />{candidate ? 'Chụp lại ảnh mẫu' : 'Chụp ảnh mẫu bằng camera'}</MButton>
+          <div className="text-[12px] text-slate-500">Hoặc chọn ảnh có sẵn:</div>
+          <input type="file" accept="image/*" onChange={choose} disabled={busy} className="w-full text-[12px]" aria-label="Chọn ảnh mẫu khuôn mặt" />
+        </>}
+        <MButton onClick={saveReference} disabled={busy || !candidate || referenceCameraOpen} className="w-full">{busy && <Loader2 size={16} className="animate-spin" />}Lưu ảnh mẫu thử</MButton>
       </MCard></MBody>}
       {tab === 'history' && <MBody>
         <div className="mb-3 text-[13px] font-bold">Lịch sử thử của tôi</div>
