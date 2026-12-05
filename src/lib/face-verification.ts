@@ -8,7 +8,7 @@ const config: Partial<Config> = {
   filter: { enabled: true, equalization: true },
   face: {
     enabled: true,
-    detector: { rotation: true, return: false, maxDetected: 1 },
+    detector: { rotation: true, return: false, maxDetected: 2 },
     description: { enabled: true },
     iris: { enabled: false },
     emotion: { enabled: false },
@@ -49,6 +49,9 @@ export async function loadReferenceDescriptor(photoUrl: string): Promise<number[
   const result = await human.detect(image);
   if (result.face.length !== 1 || !result.face[0].embedding?.length) {
     throw new Error("Ảnh hồ sơ phải có đúng một khuôn mặt nhìn rõ chính diện.");
+  }
+  if (result.face[0].faceScore < 0.8 || result.face[0].box[2] < 100 || result.face[0].box[3] < 100) {
+    throw new Error("Ảnh mẫu chưa rõ hoặc mặt quá nhỏ. Chụp lại ở chỗ đủ sáng, nhìn thẳng và đưa máy gần hơn.");
   }
   return [...result.face[0].embedding];
 }

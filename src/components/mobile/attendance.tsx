@@ -14,6 +14,7 @@ import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { type Go, todayLabel } from "./nav";
 import { ItSelfieTest } from './it-selfie-test';
 import { FaceGuide } from './face-guide';
+import { FaceSession } from '@/lib/face-session';
 
 const WORKPLACE = "Xưởng Cơ khí Tiến Huy — Xưởng A";
 type Geo = { lat: number; lng: number; acc: number } | null;
@@ -101,6 +102,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [savedMode, setSavedMode] = useState<'in' | 'out' | null>(null);
   const [faceCheck, setFaceCheck] = useState<FaceCheck>({ similarity: 0, real: 0, live: 0, blinkVerified: false, verified: false, message: "Đang tải bộ nhận diện khuôn mặt…" });
+  const [verificationAttempt, setVerificationAttempt] = useState(0);
   const faceProofRef = useRef<FaceProof | null>(null);
   const faceVerifiedAtRef = useRef(0);
   const geoWatchRef = useRef<number | null>(null);
@@ -169,7 +171,10 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
   useEffect(() => {
     if (step !== "capture") return;
     let cancelled = false;
-    let blinkVerified = false;
+    faceProofRef.current = null;
+    faceVerifiedAtRef.current = 0;
+    const session = new FaceSession();
+    let waitingSince = Date.now();
 
     async function verifyLoop() {
       try {
@@ -184,38 +189,27 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
           }
           const result = await analyzeLiveFace(video, reference);
           if (cancelled) return;
-          const blinkNow = result.gestures.includes("blink left eye") || result.gestures.includes("blink right eye");
-          blinkVerified = blinkVerified || blinkNow;
-          const matched = result.similarity >= 0.55;
-          const real = result.real >= 0.6;
-          const live = result.live >= 0.6;
-          const verified = !!result.face && matched && real && live && blinkVerified;
-          let message = "Đưa khuôn mặt vào giữa khung hình";
-          if (result.face && !matched) message = "Khuôn mặt không khớp ảnh hồ sơ";
-          else if (result.face && (!real || !live)) message = "Không xác nhận được người thật trực tiếp";
-          else if (result.face && !blinkVerified) message = "Nhìn thẳng camera và chớp mắt";
-          else if (verified) message = "Đã xác thực đúng khuôn mặt";
-          const proof = { similarity: result.similarity, real: result.real, live: result.live, blinkVerified };
-          if (verified) {
-            // Giữ kết quả hợp lệ trong một khoảng ngắn để nhân viên kịp bấm chụp,
-            // nhưng vẫn tiếp tục đối chiếu để loại người khác bước vào khung hình.
+          const status = session.update({
+            present: !!result.face,
+            similarity: result.similarity, real: result.real, live: result.live,
+            blinking: result.gestures.includes("blink left eye") || result.gestures.includes("blink right eye"),
+          }, Date.now());
+          const proof = { similarity: result.similarity, real: result.real, live: result.live, blinkVerified: status.blinkVerified };
+          if (status.verified) {
+            if (!faceProofRef.current) faceVerifiedAtRef.current = Date.now();
             faceProofRef.current = proof;
-            faceVerifiedAtRef.current = Date.now();
-            setFaceCheck({ ...proof, verified: true, message });
-            await new Promise((resolve) => setTimeout(resolve, 450));
+            waitingSince = Date.now();
+            setFaceCheck({ ...proof, ...status });
+            await new Promise((resolve) => setTimeout(resolve, 120));
             continue;
           }
-          const freshVerifiedFace = !!result.face
-            && matched
-            && Date.now() - faceVerifiedAtRef.current <= 5000;
-          if (freshVerifiedFace) {
-            await new Promise((resolve) => setTimeout(resolve, 450));
-            continue;
-          }
+          const message = status.message + (Date.now() - waitingSince > 15000
+            ? " Nếu chờ lâu: giữ mắt nhắm khoảng một giây rồi mở; kiểm tra ánh sáng hoặc chụp lại ảnh mẫu."
+            : "");
           faceProofRef.current = null;
           faceVerifiedAtRef.current = 0;
           setFaceCheck({ ...proof, verified: false, message });
-          await new Promise((resolve) => setTimeout(resolve, 450));
+          await new Promise((resolve) => setTimeout(resolve, 120));
         }
       } catch (error) {
         if (!cancelled) {
@@ -227,7 +221,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
 
     void verifyLoop();
     return () => { cancelled = true; };
-  }, [referencePhotoUrl, step]);
+  }, [referencePhotoUrl, step, verificationAttempt]);
 
   function capture() {
     if (!faceCheck.verified || !faceProofRef.current || Date.now() - faceVerifiedAtRef.current > 5000) {
@@ -391,6 +385,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
               <div className="text-[11px] text-[var(--color-text-muted)]">{faceCheck.message}</div>
             </div>
             {faceCheck.verified && <MBadge tone="success">Khớp {Math.round(faceCheck.similarity * 100)}%</MBadge>}
+            <button type="button" onClick={() => { faceProofRef.current = null; faceVerifiedAtRef.current = 0; setFaceCheck((current) => ({ ...current, verified: false, message: "Đang bắt đầu xác minh lại…" })); setVerificationAttempt((value) => value + 1); }} className="rounded-lg bg-white px-2.5 py-2 text-[11px] font-bold text-[var(--color-accent)]">Xác minh lại</button>
           </div>
 
           <div className="relative h-[340px] overflow-hidden rounded-[20px] bg-[#26303a]">
@@ -404,6 +399,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
             ) : (
               <>
                 <FaceGuide />
+                <div role="status" aria-live="polite" className="absolute inset-x-3 bottom-3 rounded-xl bg-black/75 p-3 text-center text-[13px] font-semibold leading-relaxed text-white">{faceCheck.message}</div>
                 <div className="absolute left-3.5 top-3.5 flex items-center gap-1.5 rounded-[20px] bg-black/40 px-2.5 py-1 text-[11px] font-semibold text-white">
                   <span className="h-2 w-2 rounded-full bg-[#e5484d]" /> Camera trước
                 </div>
