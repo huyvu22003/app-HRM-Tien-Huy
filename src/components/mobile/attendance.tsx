@@ -408,7 +408,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
                 </div>
                 {geo && (
                   <div className="absolute inset-x-3.5 bottom-3.5 rounded-[11px] bg-[rgba(10,16,24,0.55)] p-2.5 text-white backdrop-blur-sm">
-                    <div className="flex items-center gap-1.5 text-[11.5px] font-bold"><MapPin size={13} className="text-[#7fc0ff]" /> {WORKPLACE}</div>
+                    <div className="flex items-center gap-1.5 text-[11.5px] font-bold"><MapPin size={13} className="text-[#7fc0ff]" /> {workplace}</div>
                     <div className={`${mono} mt-1 flex justify-between text-[10.5px] text-white/80`}>
                       <span>{fmtCoord(geo.lat, geo.lng)}</span>
                     </div>
