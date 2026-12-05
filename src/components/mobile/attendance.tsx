@@ -13,6 +13,7 @@ import { fetchTodayCheckin, saveCheckin, type ApiCheckin } from "@/lib/api";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { type Go, todayLabel } from "./nav";
 import { ItSelfieTest } from './it-selfie-test';
+import { FaceGuide } from './face-guide';
 
 const WORKPLACE = "Xưởng Cơ khí Tiến Huy — Xưởng A";
 type Geo = { lat: number; lng: number; acc: number } | null;
@@ -402,25 +403,24 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
               </div>
             ) : (
               <>
-                <div className="pointer-events-none absolute left-1/2 top-11 h-[150px] w-[118px] -translate-x-1/2 rounded-[50%_50%_48%_48%/58%_58%_42%_42%] border-2 border-dashed border-[rgba(150,210,255,0.85)]" />
+                <FaceGuide />
                 <div className="absolute left-3.5 top-3.5 flex items-center gap-1.5 rounded-[20px] bg-black/40 px-2.5 py-1 text-[11px] font-semibold text-white">
                   <span className="h-2 w-2 rounded-full bg-[#e5484d]" /> Camera trước
                 </div>
-                {geo && (
-                  <div className="absolute inset-x-3.5 bottom-3.5 rounded-[11px] bg-[rgba(10,16,24,0.55)] p-2.5 text-white backdrop-blur-sm">
-                    <div className="flex items-center gap-1.5 text-[11.5px] font-bold"><MapPin size={13} className="text-[#7fc0ff]" /> {workplace}</div>
-                    <div className={`${mono} mt-1 flex justify-between text-[10.5px] text-white/80`}>
-                      <span>{fmtCoord(geo.lat, geo.lng)}</span>
-                    </div>
-                  </div>
-                )}
               </>
             )}
           </div>
 
+          {geo && (
+            <div className="rounded-[11px] bg-[var(--color-surface)] p-2.5 text-[var(--color-text-secondary)]">
+              <div className="flex items-center gap-1.5 text-[11.5px] font-bold"><MapPin size={13} /> {workplace}</div>
+              <div className={`${mono} mt-1 text-[10.5px]`}>{fmtCoord(geo.lat, geo.lng)}</div>
+            </div>
+          )}
+
           <div className="flex items-start gap-2 text-[12px] leading-snug text-[var(--color-text-muted)]">
             <Info size={16} className="mt-0.5 flex-none text-[var(--color-text-lighter)]" />
-            Nhìn thẳng camera và chớp mắt. Hệ thống sẽ từ chối nếu khuôn mặt không khớp ảnh hồ sơ hoặc phát hiện ảnh chụp lại.
+            Nhìn thẳng camera, để rõ toàn bộ khuôn mặt và chớp mắt. Vòng nét đứt chỉ để hướng dẫn, không cần khớp sát khuôn mặt vào vòng. Hệ thống vẫn kiểm tra khuôn mặt với {testMode ? 'ảnh mẫu thử' : 'ảnh hồ sơ'}.
           </div>
 
           <MButton onClick={capture} disabled={!geo || !!camErr || !faceCheck.verified} tone={mode === "out" ? "success" : "accent"} className="h-[54px]">
