@@ -25,6 +25,21 @@ export function getLeaveApprovalStep(
   return null;
 }
 
+export function getLeaveRejectionStep(
+  role: string,
+  actorEmployeeId: number | null,
+  managerEmployeeId: number | null,
+  status: string,
+): 1 | 2 | 3 | null {
+  if (status === "approved" || status === "rejected") return null;
+  if (role === "lead" && actorEmployeeId !== null && managerEmployeeId === actorEmployeeId && status === "pending") {
+    return 1;
+  }
+  if (role === "hr" && (status === "pending" || status === "approved_l1")) return 2;
+  if (["super", "director"].includes(role) && ["pending", "approved_l1", "approved_l2"].includes(status)) return 3;
+  return null;
+}
+
 export async function listLeaveRequests(
   request: Request,
   env: Env,
@@ -59,6 +74,12 @@ export async function listLeaveRequests(
     conditions.push("lr.status = ?");
     args.push(params.status);
   }
+  if (params.period && /^\d{4}-\d{2}$/.test(params.period)) {
+    const [year, month] = params.period.split("-").map(Number);
+    const nextMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+    conditions.push("lr.from_date < ? AND lr.to_date >= ?");
+    args.push(nextMonth, `${params.period}-01`);
+  }
 
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
 
@@ -78,10 +99,13 @@ export async function listLeaveRequests(
     const employeeId = Number(row.employee_id);
     const managerEmployeeId = row.manager_employee_id == null ? null : Number(row.manager_employee_id);
     const approvalStep = getLeaveApprovalStep(role, actorEmployeeId, managerEmployeeId, status);
+    const rejectionStep = getLeaveRejectionStep(role, actorEmployeeId, managerEmployeeId, status);
     return {
       ...row,
       can_approve: approvalStep !== null,
       approval_step: approvalStep,
+      can_reject: rejectionStep !== null,
+      rejection_step: rejectionStep,
       is_own: actorEmployeeId === employeeId,
     };
   });
@@ -187,14 +211,13 @@ export async function updateLeaveRequest(
     .first<{ employee_id: number | null }>();
   const actorEmployeeId = account?.employee_id ?? null;
   const approvalStep = getLeaveApprovalStep(role, actorEmployeeId, leave.manager_employee_id, leave.status);
-  if (!approvalStep) {
-    return error("Bạn không có quyền duyệt đơn nghỉ này.", 403);
-  }
+  const rejectionStep = getLeaveRejectionStep(role, actorEmployeeId, leave.manager_employee_id, leave.status);
   if (leave.status === "approved" || leave.status === "rejected") {
     return error("Đơn nghỉ này đã được xử lý.", 409);
   }
 
   if (body.action === "reject") {
+    if (!rejectionStep) return error("Bạn không có quyền từ chối đơn nghỉ này.", 403);
     const rejectionReason = body.rejectionReason?.trim();
     if (!rejectionReason) return error("Vui lòng nhập lý do không duyệt phép.", 400);
     await env.DB.prepare(
@@ -202,7 +225,7 @@ export async function updateLeaveRequest(
        SET status = 'rejected', current_step = 0,
            rejected_by = ?, rejected_at = datetime('now'), rejected_step = ?, rejection_reason = ?
        WHERE id = ?`,
-    ).bind(userId, approvalStep, rejectionReason, id).run();
+    ).bind(userId, rejectionStep, rejectionReason, id).run();
     await env.DB.prepare(
       `UPDATE leave_balances SET pending = MAX(0, pending - ?)
        WHERE employee_id = ? AND year = CAST(strftime('%Y', ?) AS INTEGER)`
@@ -213,6 +236,7 @@ export async function updateLeaveRequest(
   }
 
   if (body.action === "approve") {
+    if (!approvalStep) return error("Bạn chưa đến lượt duyệt đơn nghỉ này.", 403);
     if (approvalStep === 1) {
       await env.DB.prepare(
         "UPDATE leave_requests SET status = 'approved_l1', current_step = 2, approved_l1_by = ?, approved_l1_at = datetime('now') WHERE id = ?"

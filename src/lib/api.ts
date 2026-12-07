@@ -760,6 +760,8 @@ export interface ApiLeaveRequest {
   rejection_reason?: string | null;
   can_approve?: boolean;
   approval_step?: 1 | 2 | 3 | null;
+  can_reject?: boolean;
+  rejection_step?: 1 | 2 | 3 | null;
   is_own?: boolean;
 }
 
@@ -776,10 +778,12 @@ export interface ApiLeaveBalance {
 export function fetchLeaveRequests(params?: {
   employeeId?: number;
   status?: string;
+  period?: string;
 }) {
   const q = new URLSearchParams();
   if (params?.employeeId) q.set("employeeId", String(params.employeeId));
   if (params?.status) q.set("status", params.status);
+  if (params?.period) q.set("period", params.period);
   const qs = q.toString();
   return api.get<{ data: ApiLeaveRequest[] }>(
     `/leave/requests${qs ? `?${qs}` : ""}`,

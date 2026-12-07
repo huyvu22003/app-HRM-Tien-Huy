@@ -35,6 +35,7 @@ export default function Home() {
   const { user, isAuthenticated, isLoading } = useAuth();
   const isMobile = useIsMobile();
   const [screen, setScreen] = useState("framework");
+  const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | undefined>(undefined);
 
   // Giữ splash cyberpunk tối thiểu ~1.4s mỗi lần tải/reload trang để thấy rõ hiệu ứng.
@@ -83,7 +84,7 @@ export default function Home() {
       case "checkin-log":
         return <CheckinLogScreen />;
       case "leave":
-        return <LeaveScreen />;
+        return <LeaveScreen period={period} />;
       case "salary":
         return user?.role === "staff" ? <MobilePayslip /> : <SalaryScreen />;
       case "report":
@@ -114,7 +115,7 @@ export default function Home() {
   }
 
   return (
-    <AppShell currentScreen={screen} onNavigate={navigate}>
+    <AppShell currentScreen={screen} onNavigate={navigate} period={period} onPeriodChange={setPeriod}>
       {renderScreen()}
     </AppShell>
   );

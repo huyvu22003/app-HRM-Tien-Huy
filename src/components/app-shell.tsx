@@ -132,10 +132,14 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
 export function AppShell({
   currentScreen,
   onNavigate,
+  period,
+  onPeriodChange,
   children,
 }: {
   currentScreen: string;
   onNavigate: (screen: string) => void;
+  period: string;
+  onPeriodChange: (period: string) => void;
   children: React.ReactNode;
 }) {
   const { user, role, roleMeta, logout } = useAuth();
@@ -224,7 +228,7 @@ export function AppShell({
 
         <div className="border-t border-white/10 px-5 py-4 text-[11px] text-[var(--color-sidebar-text)]">
           <div>81 nhân sự · 22 bộ phận</div>
-          <div>Kỳ dữ liệu: 06/2026</div>
+          <div>Kỳ dữ liệu: {period ? `${period.slice(5, 7)}/${period.slice(0, 4)}` : "—"}</div>
         </div>
       </aside>
 
@@ -256,9 +260,16 @@ export function AppShell({
               />
             </div>
 
-            <div className="hidden rounded-[8px] border border-[var(--color-border)] px-3 py-1.5 text-[12px] text-[var(--color-text-muted)] lg:block">
-              Tháng 06/2026
-            </div>
+            <label className="hidden items-center gap-2 rounded-[8px] border border-[var(--color-border)] px-2.5 py-1 text-[12px] text-[var(--color-text-muted)] lg:flex">
+              <span>Tháng/Năm</span>
+              <input
+                type="month"
+                value={period}
+                onChange={(e) => onPeriodChange(e.target.value)}
+                className="bg-transparent font-medium text-[var(--color-text-secondary)] outline-none"
+                aria-label="Chọn tháng và năm cần xem"
+              />
+            </label>
 
             <div className="relative">
               <button

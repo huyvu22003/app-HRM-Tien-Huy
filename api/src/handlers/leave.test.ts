@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getInitialLeaveWorkflow, getLeaveApprovalStep } from "./leave";
+import { getInitialLeaveWorkflow, getLeaveApprovalStep, getLeaveRejectionStep } from "./leave";
 
 describe("leave approval permissions", () => {
   it("allows only the direct manager to perform level-one approval", () => {
@@ -28,5 +28,15 @@ describe("leave approval permissions", () => {
     expect(getInitialLeaveWorkflow("staff")).toEqual({ status: "pending", currentStep: 1 });
     expect(getLeaveApprovalStep("lead", 10, 10, "approved_l1")).toBeNull();
     expect(getLeaveApprovalStep("hr", 20, 10, "approved_l1")).toBe(2);
+  });
+
+  it("allows each management level to reject before final approval without bypassing approval order", () => {
+    expect(getLeaveRejectionStep("lead", 10, 10, "pending")).toBe(1);
+    expect(getLeaveRejectionStep("hr", 20, 10, "pending")).toBe(2);
+    expect(getLeaveRejectionStep("hr", 20, 10, "approved_l1")).toBe(2);
+    expect(getLeaveRejectionStep("hr", 20, 10, "approved_l2")).toBeNull();
+    expect(getLeaveRejectionStep("director", null, 10, "pending")).toBe(3);
+    expect(getLeaveRejectionStep("director", null, 10, "approved_l2")).toBe(3);
+    expect(getLeaveRejectionStep("director", null, 10, "approved")).toBeNull();
   });
 });

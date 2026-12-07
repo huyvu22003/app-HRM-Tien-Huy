@@ -47,28 +47,34 @@ function ApprovalCell({
   approved,
   rejected,
   rejectionReason,
-  active,
+  approveActive,
+  rejectActive,
   busy,
   onDecision,
 }: {
   approved: boolean;
   rejected?: boolean;
   rejectionReason?: string | null;
-  active: boolean;
+  approveActive: boolean;
+  rejectActive: boolean;
   busy: boolean;
   onDecision: (action: "approve" | "reject") => void;
 }) {
   if (approved) return <CheckCircle2 size={16} className="text-[var(--color-success)]" />;
   if (rejected) return <XCircle size={16} className="text-[var(--color-danger)]" aria-label={rejectionReason || "Đã từ chối"} />;
-  if (!active) return <Clock size={16} className="text-[var(--color-text-lighter)]" />;
+  if (!approveActive && !rejectActive) return <Clock size={16} className="text-[var(--color-text-lighter)]" />;
   return (
     <div className="flex min-w-[82px] flex-col gap-1">
-      <button onClick={() => onDecision("approve")} disabled={busy} className="rounded-[7px] bg-[var(--color-success)] px-2 py-1 text-[10.5px] font-semibold text-white disabled:opacity-60">
-        {busy ? "Đang xử lý…" : "Duyệt"}
-      </button>
-      <button onClick={() => onDecision("reject")} disabled={busy} className="rounded-[7px] border border-[var(--color-danger)] px-2 py-1 text-[10.5px] font-semibold text-[var(--color-danger)] disabled:opacity-60">
-        Từ chối
-      </button>
+      {approveActive && (
+        <button onClick={() => onDecision("approve")} disabled={busy} className="rounded-[7px] bg-[var(--color-success)] px-2 py-1 text-[10.5px] font-semibold text-white disabled:opacity-60">
+          {busy ? "Đang xử lý…" : "Duyệt"}
+        </button>
+      )}
+      {rejectActive && (
+        <button onClick={() => onDecision("reject")} disabled={busy} className="rounded-[7px] border border-[var(--color-danger)] px-2 py-1 text-[10.5px] font-semibold text-[var(--color-danger)] disabled:opacity-60">
+          Từ chối
+        </button>
+      )}
     </div>
   );
 }
@@ -92,7 +98,7 @@ function periodOf(iso: string): string {
   return `${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 }
 
-export function LeaveScreen() {
+export function LeaveScreen({ period }: { period: string }) {
   const { user } = useAuth();
   const [tab, setTab] = useState<Tab>("requests");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -113,7 +119,7 @@ export function LeaveScreen() {
     ? [["requests", "Đơn nghỉ phép"], ["maternity", "Nghỉ thai sản"]]
     : [["requests", "Đơn nghỉ phép"]];
 
-  const { data, isLoading, refetch } = useQuery(() => fetchLeaveRequests(), []);
+  const { data, isLoading, refetch } = useQuery(() => fetchLeaveRequests({ period }), [period]);
   const requests: ApiLeaveRequest[] = data?.data ?? [];
 
   // Số dư phép năm của chính người đăng nhập (tính thật từ thâm niên + đơn đã duyệt).
@@ -162,7 +168,8 @@ export function LeaveScreen() {
   }
 
   async function decide(request: ApiLeaveRequest, action: "approve" | "reject") {
-    if (!request.can_approve || !request.approval_step) return;
+    const step = action === "approve" ? request.approval_step : request.rejection_step;
+    if (!step || (action === "approve" ? !request.can_approve : !request.can_reject)) return;
     const rejectionReason = action === "reject"
       ? window.prompt("Nhập lý do không duyệt phép để gửi lại cho người làm đơn:")?.trim()
       : undefined;
@@ -170,7 +177,7 @@ export function LeaveScreen() {
     setErr(null);
     setProcessingId(request.id);
     try {
-      await updateLeaveRequest(request.id, { action, step: request.approval_step, rejectionReason });
+      await updateLeaveRequest(request.id, { action, step, rejectionReason });
       await refetch();
     } catch (e) {
       setErr((e as Error).message || "Không xử lý được đơn nghỉ phép.");
@@ -260,9 +267,9 @@ export function LeaveScreen() {
                           <td className="px-4 py-2.5 font-[family-name:var(--font-mono)] text-[var(--color-text-muted)]">{formatDate(r.from_date)}</td>
                           <td className="px-4 py-2.5 font-[family-name:var(--font-mono)] text-[var(--color-text-muted)]">{formatDate(r.to_date)}</td>
                           <td className="max-w-[220px] px-4 py-2.5 text-[var(--color-text-muted)]"><span className="line-clamp-2" title={r.reason || ""}>{r.reason?.trim() || "—"}</span></td>
-                          <td className="px-4 py-2.5"><ApprovalCell approved={isLeadApproved(r.status)} rejected={r.status === "rejected" && r.rejected_step === 1} rejectionReason={r.rejection_reason} active={r.can_approve === true && r.approval_step === 1} busy={processingId === r.id} onDecision={(action) => decide(r, action)} /></td>
-                          <td className="px-4 py-2.5"><ApprovalCell approved={isHrApproved(r.status)} rejected={r.status === "rejected" && r.rejected_step === 2} rejectionReason={r.rejection_reason} active={r.can_approve === true && r.approval_step === 2} busy={processingId === r.id} onDecision={(action) => decide(r, action)} /></td>
-                          <td className="px-4 py-2.5"><ApprovalCell approved={isDirectorApproved(r.status)} rejected={r.status === "rejected" && r.rejected_step === 3} rejectionReason={r.rejection_reason} active={r.can_approve === true && r.approval_step === 3} busy={processingId === r.id} onDecision={(action) => decide(r, action)} /></td>
+                          <td className="px-4 py-2.5"><ApprovalCell approved={isLeadApproved(r.status)} rejected={r.status === "rejected" && r.rejected_step === 1} rejectionReason={r.rejection_reason} approveActive={r.can_approve === true && r.approval_step === 1} rejectActive={r.can_reject === true && r.rejection_step === 1} busy={processingId === r.id} onDecision={(action) => decide(r, action)} /></td>
+                          <td className="px-4 py-2.5"><ApprovalCell approved={isHrApproved(r.status)} rejected={r.status === "rejected" && r.rejected_step === 2} rejectionReason={r.rejection_reason} approveActive={r.can_approve === true && r.approval_step === 2} rejectActive={r.can_reject === true && r.rejection_step === 2} busy={processingId === r.id} onDecision={(action) => decide(r, action)} /></td>
+                          <td className="px-4 py-2.5"><ApprovalCell approved={isDirectorApproved(r.status)} rejected={r.status === "rejected" && r.rejected_step === 3} rejectionReason={r.rejection_reason} approveActive={r.can_approve === true && r.approval_step === 3} rejectActive={r.can_reject === true && r.rejection_step === 3} busy={processingId === r.id} onDecision={(action) => decide(r, action)} /></td>
                           <td className="px-4 py-2.5">
                             <span className={cn("flex w-fit items-center gap-1 rounded-[20px] px-2 py-0.5 text-[11px] font-medium", display.color === "approved" && "bg-[var(--color-success-bg)] text-[var(--color-success)]", display.color === "pending" && "bg-[var(--color-warning-bg)] text-[var(--color-warning)]", display.color === "rejected" && "bg-[var(--color-danger-bg)] text-[var(--color-danger)]")}>
                               {display.color === "approved" && <CheckCircle2 size={11} />}

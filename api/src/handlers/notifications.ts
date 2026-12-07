@@ -39,8 +39,8 @@ export async function getNotifications(_request: Request, env: Env, userId: numb
     const pendingCondition = leadScope
       ? "lr.status = 'pending' AND e.manager_employee_id = ?"
       : role === "hr"
-        ? "lr.status = 'approved_l1'"
-        : "lr.status = 'approved_l2'";
+        ? "lr.status IN ('pending','approved_l1')"
+        : "lr.status IN ('pending','approved_l1','approved_l2')";
     const { results } = await env.DB.prepare(
       `SELECT lr.id, lr.type_code, lr.days, lr.created_at, e.name AS employee_name
        FROM leave_requests lr JOIN employees e ON e.id = lr.employee_id
