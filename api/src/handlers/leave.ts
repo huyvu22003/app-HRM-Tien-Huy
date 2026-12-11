@@ -3,6 +3,29 @@ import { json, error, readJson, getParams } from "../utils";
 import { canAccessEmployee } from "./access-scope";
 import { applyApprovedLeaveRecordToAttendance } from "./attendance";
 
+// Cấp duyệt đầu tiên là quản lý trực tiếp. Nếu bộ phận không có Tổ trưởng,
+// dùng Trưởng phòng được khai báo cho bộ phận (hoặc theo chức danh) thay thế.
+export const LEVEL_ONE_APPROVER_SQL = `
+  COALESCE(
+    e.manager_employee_id,
+    (
+      SELECT team_lead.id FROM employees team_lead
+      WHERE team_lead.department_id = e.department_id
+        AND team_lead.status = 'Đang làm việc'
+        AND (team_lead.position LIKE '%Tổ trưởng%' OR team_lead.level LIKE '%Tổ trưởng%')
+      ORDER BY team_lead.id LIMIT 1
+    ),
+    d.head_employee_id,
+    (
+      SELECT department_head.id FROM employees department_head
+      WHERE department_head.department_id = e.department_id
+        AND department_head.status = 'Đang làm việc'
+        AND (department_head.position LIKE '%Trưởng phòng%' OR department_head.level LIKE '%Trưởng phòng%')
+      ORDER BY department_head.id LIMIT 1
+    )
+  )
+`;
+
 export function getInitialLeaveWorkflow(role: string): { status: "pending" | "approved_l1"; currentStep: 1 | 2 } {
   return role === "lead"
     ? { status: "approved_l1", currentStep: 2 }
@@ -12,10 +35,10 @@ export function getInitialLeaveWorkflow(role: string): { status: "pending" | "ap
 export function getLeaveApprovalStep(
   role: string,
   actorEmployeeId: number | null,
-  managerEmployeeId: number | null,
+  levelOneApproverId: number | null,
   status: string,
 ): 1 | 2 | 3 | null {
-  if (role === "lead" && actorEmployeeId !== null && managerEmployeeId === actorEmployeeId && status === "pending") {
+  if (role === "lead" && actorEmployeeId !== null && levelOneApproverId === actorEmployeeId && status === "pending") {
     return 1;
   }
   if (role === "hr" && status === "approved_l1") {
@@ -28,11 +51,11 @@ export function getLeaveApprovalStep(
 export function getLeaveRejectionStep(
   role: string,
   actorEmployeeId: number | null,
-  managerEmployeeId: number | null,
+  levelOneApproverId: number | null,
   status: string,
 ): 1 | 2 | 3 | null {
   if (status === "approved" || status === "rejected") return null;
-  if (role === "lead" && actorEmployeeId !== null && managerEmployeeId === actorEmployeeId && status === "pending") {
+  if (role === "lead" && actorEmployeeId !== null && levelOneApproverId === actorEmployeeId && status === "pending") {
     return 1;
   }
   if (role === "hr" && (status === "pending" || status === "approved_l1")) return 2;
@@ -62,7 +85,7 @@ export async function listLeaveRequests(
     args.push(actorEmployeeId);
   } else if (role === "lead") {
     if (!actorEmployeeId) return json({ data: [] });
-    conditions.push("(lr.employee_id = ? OR e.manager_employee_id = ?)");
+    conditions.push(`(lr.employee_id = ? OR (${LEVEL_ONE_APPROVER_SQL}) = ?)`);
     args.push(actorEmployeeId, actorEmployeeId);
   }
 
@@ -85,9 +108,10 @@ export async function listLeaveRequests(
 
   const { results } = await env.DB.prepare(
     `SELECT lr.*, e.name as employee_name, e.code as employee_code,
-            e.manager_employee_id
+            (${LEVEL_ONE_APPROVER_SQL}) AS level_one_approver_id
      FROM leave_requests lr
      JOIN employees e ON e.id = lr.employee_id
+     LEFT JOIN departments d ON d.id = e.department_id
      ${where}
      ORDER BY lr.created_at DESC`
   )
@@ -97,9 +121,9 @@ export async function listLeaveRequests(
   const data = (results as Array<Record<string, unknown>>).map((row) => {
     const status = String(row.status ?? "");
     const employeeId = Number(row.employee_id);
-    const managerEmployeeId = row.manager_employee_id == null ? null : Number(row.manager_employee_id);
-    const approvalStep = getLeaveApprovalStep(role, actorEmployeeId, managerEmployeeId, status);
-    const rejectionStep = getLeaveRejectionStep(role, actorEmployeeId, managerEmployeeId, status);
+    const levelOneApproverId = row.level_one_approver_id == null ? null : Number(row.level_one_approver_id);
+    const approvalStep = getLeaveApprovalStep(role, actorEmployeeId, levelOneApproverId, status);
+    const rejectionStep = getLeaveRejectionStep(role, actorEmployeeId, levelOneApproverId, status);
     return {
       ...row,
       can_approve: approvalStep !== null,
@@ -192,12 +216,14 @@ export async function updateLeaveRequest(
 ): Promise<Response> {
   const body = await readJson<LeaveApprovalBody>(request);
   const leave = await env.DB.prepare(
-    `SELECT lr.*, e.manager_employee_id
-     FROM leave_requests lr JOIN employees e ON e.id = lr.employee_id
+    `SELECT lr.*, (${LEVEL_ONE_APPROVER_SQL}) AS level_one_approver_id
+     FROM leave_requests lr
+     JOIN employees e ON e.id = lr.employee_id
+     LEFT JOIN departments d ON d.id = e.department_id
      WHERE lr.id = ?`,
   ).bind(id).first<{
     employee_id: number;
-    manager_employee_id: number | null;
+    level_one_approver_id: number | null;
     type_code: string;
     days: number;
     from_date: string;
@@ -210,8 +236,8 @@ export async function updateLeaveRequest(
     .bind(userId)
     .first<{ employee_id: number | null }>();
   const actorEmployeeId = account?.employee_id ?? null;
-  const approvalStep = getLeaveApprovalStep(role, actorEmployeeId, leave.manager_employee_id, leave.status);
-  const rejectionStep = getLeaveRejectionStep(role, actorEmployeeId, leave.manager_employee_id, leave.status);
+  const approvalStep = getLeaveApprovalStep(role, actorEmployeeId, leave.level_one_approver_id, leave.status);
+  const rejectionStep = getLeaveRejectionStep(role, actorEmployeeId, leave.level_one_approver_id, leave.status);
   if (leave.status === "approved" || leave.status === "rejected") {
     return error("Đơn nghỉ này đã được xử lý.", 409);
   }

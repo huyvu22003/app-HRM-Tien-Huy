@@ -1,5 +1,6 @@
 import type { Env } from "../middleware/auth";
 import { json } from "../utils";
+import { LEVEL_ONE_APPROVER_SQL } from "./leave";
 
 /**
  * Thông báo cho người đăng nhập, suy ra TỪ DỮ LIỆU THẬT (không bảng riêng):
@@ -37,13 +38,15 @@ export async function getNotifications(_request: Request, env: Env, userId: numb
     const leadScope = role === "lead";
     if (!leadScope || empId) {
     const pendingCondition = leadScope
-      ? "lr.status = 'pending' AND e.manager_employee_id = ?"
+      ? `lr.status = 'pending' AND (${LEVEL_ONE_APPROVER_SQL}) = ?`
       : role === "hr"
         ? "lr.status IN ('pending','approved_l1')"
         : "lr.status IN ('pending','approved_l1','approved_l2')";
     const { results } = await env.DB.prepare(
       `SELECT lr.id, lr.type_code, lr.days, lr.created_at, e.name AS employee_name
-       FROM leave_requests lr JOIN employees e ON e.id = lr.employee_id
+       FROM leave_requests lr
+       JOIN employees e ON e.id = lr.employee_id
+       LEFT JOIN departments d ON d.id = e.department_id
        WHERE ${pendingCondition}
        ORDER BY lr.created_at DESC LIMIT 30`,
     ).bind(...(leadScope ? [empId] : [])).all<{ id: number; type_code: string; days: number; created_at: string; employee_name: string }>();

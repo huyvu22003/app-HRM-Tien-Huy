@@ -8,6 +8,11 @@ describe("leave approval permissions", () => {
     expect(getLeaveApprovalStep("lead", 10, 10, "approved_l1")).toBeNull();
   });
 
+  it("allows the resolved department head to approve or reject level one", () => {
+    expect(getLeaveApprovalStep("lead", 40, 40, "pending")).toBe(1);
+    expect(getLeaveRejectionStep("lead", 40, 40, "pending")).toBe(1);
+  });
+
   it("enforces team lead, HR, then director approval in order", () => {
     expect(getLeaveApprovalStep("hr", 20, 10, "pending")).toBeNull();
     expect(getLeaveApprovalStep("hr", 20, 10, "approved_l1")).toBe(2);
