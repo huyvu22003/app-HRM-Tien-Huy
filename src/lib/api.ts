@@ -765,6 +765,16 @@ export interface ApiLeaveRequest {
   can_reject?: boolean;
   rejection_step?: 1 | 2 | 3 | null;
   is_own?: boolean;
+  /** Tháng của đơn: nhân viên đã nghỉ bao nhiêu (đã duyệt) và còn chờ duyệt. */
+  month_stats?: ApiLeaveMonthStats | null;
+}
+
+export interface ApiLeaveMonthStats {
+  period: string;
+  approved_total: number;
+  approved_by_type: Record<string, number>;
+  pending_other: number;
+  year_pn_used: number;
 }
 
 export interface ApiLeaveBalance {

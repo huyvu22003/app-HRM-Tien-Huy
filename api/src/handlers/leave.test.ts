@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildLeaveMonthStats,
   buildLeaveSummary,
   getInitialLeaveWorkflow,
   getLeaveApprovalStep,
@@ -127,3 +128,38 @@ describe("leave summary", () => {
     expect(summary).toEqual([]);
   });
 });
+
+describe("per-request monthly leave stats for approvers", () => {
+  const base = { employee_id: 1, days: 1 };
+  const pool = [
+    { ...base, id: 1, type_code: "PN", from_date: "2026-12-02", to_date: "2026-12-03", days: 2, status: "approved" },
+    { ...base, id: 2, type_code: "VR", from_date: "2026-12-08", to_date: "2026-12-08", status: "approved" },
+    { ...base, id: 3, type_code: "PN", from_date: "2026-12-15", to_date: "2026-12-15", status: "approved_l1" },
+    { ...base, id: 4, type_code: "PB", from_date: "2026-12-20", to_date: "2026-12-20", status: "pending" },
+    { ...base, id: 5, type_code: "PN", from_date: "2026-03-10", to_date: "2026-03-12", days: 3, status: "approved" },
+    { ...base, id: 6, type_code: "VR", from_date: "2026-12-22", to_date: "2026-12-22", status: "rejected" },
+    // Spans Nov/Dec: 2 of its 4 calendar days fall in December.
+    { ...base, id: 7, type_code: "PB", from_date: "2026-11-29", to_date: "2026-12-02", days: 4, status: "approved" },
+    // Another employee: never counted.
+    { id: 8, employee_id: 2, type_code: "PN", from_date: "2026-12-05", to_date: "2026-12-05", days: 1, status: "approved" },
+  ];
+
+  it("totals approved days in the request's month by type, and other pending requests", () => {
+    const stats = buildLeaveMonthStats([{ id: 4, employee_id: 1, from_date: "2026-12-20" }], pool).get(4)!;
+    expect(stats.period).toBe("2026-12");
+    expect(stats.approved_by_type).toEqual({ PN: 2, VR: 1, PB: 2 });
+    expect(stats.approved_total).toBe(5);
+    // Request 3 is still pending; the request being viewed (4) is excluded; rejected is ignored.
+    expect(stats.pending_other).toBe(1);
+    // PN used this year: March (3) + December (2).
+    expect(stats.year_pn_used).toBe(5);
+  });
+
+  it("only uses the employee's own requests and their month", () => {
+    const stats = buildLeaveMonthStats([{ id: 8, employee_id: 2, from_date: "2026-12-05" }], pool).get(8)!;
+    expect(stats).toMatchObject({ approved_total: 1, pending_other: 0, approved_by_type: { PN: 1 } });
+    const march = buildLeaveMonthStats([{ id: 99, employee_id: 1, from_date: "2026-03-01" }], pool).get(99)!;
+    expect(march).toMatchObject({ approved_total: 3, approved_by_type: { PN: 3 }, year_pn_used: 3 });
+  });
+});
+
