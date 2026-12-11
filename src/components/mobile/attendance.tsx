@@ -505,7 +505,10 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
             ) : (
               <>
                 <FaceGuide />
-                <div role="status" aria-live="polite" className="absolute inset-x-3 bottom-3 rounded-xl bg-black/75 p-3 text-center text-[13px] font-semibold leading-relaxed text-white">{faceCheck.message}</div>
+                <div role="status" aria-live="polite" className="absolute inset-x-3 bottom-3 rounded-xl bg-black/75 p-3 text-center text-[13px] font-semibold leading-relaxed text-white">
+                  {faceCheck.message}
+                  <FaceScores similarity={faceCheck.similarity} real={faceCheck.real} live={faceCheck.live} />
+                </div>
                 <div className="absolute left-3.5 top-3.5 flex items-center gap-1.5 rounded-[20px] bg-black/40 px-2.5 py-1 text-[11px] font-semibold text-white">
                   <span className="h-2 w-2 rounded-full bg-[#e5484d]" /> Camera trước
                 </div>
@@ -530,6 +533,25 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
           </MButton>
         </div>
       </MBody>
+    </div>
+  );
+}
+
+/** Điểm của khung hình gần nhất so với ngưỡng — giúp HR/IT biết vì sao chưa đạt. */
+function FaceScores({ similarity, real, live }: { similarity: number; real: number; live: number }) {
+  if (!similarity && !real && !live) return null;
+  const items = [
+    { label: "Khớp", value: similarity, min: FACE_THRESHOLDS.similarity },
+    { label: "Thật", value: real, min: FACE_THRESHOLDS.real },
+    { label: "Sống", value: live, min: FACE_THRESHOLDS.live },
+  ];
+  return (
+    <div className={`${mono} mt-1.5 flex justify-center gap-3 text-[11px] font-medium`}>
+      {items.map((item) => (
+        <span key={item.label} className={item.value >= item.min ? "text-[#7ee2a8]" : "text-[#ffb4a8]"}>
+          {item.label} {Math.round((Number.isFinite(item.value) ? item.value : 0) * 100)}/{Math.round(item.min * 100)}
+        </span>
+      ))}
     </div>
   );
 }
