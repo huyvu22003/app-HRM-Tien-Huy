@@ -41,8 +41,24 @@ async function getEngine(): Promise<Human> {
 
 // Human keeps mutable inference state; reference/video/snapshot calls must not overlap.
 let detectionQueue: Promise<unknown> = Promise.resolve();
-function detect(human: Human, input: Parameters<Human['detect']>[0]) {
-  const pending = detectionQueue.then(() => human.detect(input));
+function detect(human: Human, input: Parameters<Human['detect']>[0], fresh = false) {
+  const pending = detectionQueue.then(async () => {
+    if (!fresh) return human.detect(input);
+    const previous = human.config;
+    try {
+      return await human.detect(input, {
+        cacheSensitivity: 0,
+        face: {
+          detector: { skipFrames: 0, skipTime: 0 },
+          description: { skipFrames: 0, skipTime: 0 },
+          antispoof: { skipFrames: 0, skipTime: 0 },
+          liveness: { skipFrames: 0, skipTime: 0 },
+        },
+      });
+    } finally {
+      human.config = previous;
+    }
+  });
   detectionQueue = pending.catch(() => undefined);
   return pending;
 }
@@ -59,7 +75,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 
 export async function loadReferenceDescriptor(photoUrl: string): Promise<number[]> {
   const [human, image] = await Promise.all([getEngine(), loadImage(photoUrl)]);
-  const result = await detect(human, image);
+  const result = await detect(human, image, true);
   if (result.face.length !== 1 || !result.face[0].embedding?.length) {
     throw new Error("Ảnh hồ sơ phải có đúng một khuôn mặt nhìn rõ chính diện.");
   }
@@ -77,9 +93,9 @@ export interface LiveFaceResult {
   live: number;
 }
 
-export async function analyzeLiveFace(video: HTMLVideoElement | HTMLCanvasElement, reference: number[]): Promise<LiveFaceResult> {
+export async function analyzeLiveFace(video: HTMLVideoElement | HTMLCanvasElement, reference: number[], fresh = false): Promise<LiveFaceResult> {
   const human = await getEngine();
-  const result = await detect(human, video);
+  const result = await detect(human, video, fresh);
   if (result.face.length !== 1 || !result.face[0].embedding?.length) {
     return { face: null, gestures: [], similarity: 0, real: 0, live: 0 };
   }

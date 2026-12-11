@@ -287,7 +287,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
     setCapturing(true);
     try {
       const { analyzeLiveFace } = await import('@/lib/face-verification');
-      const snapshot = await analyzeLiveFace(canvas, reference);
+      const snapshot = await analyzeLiveFace(canvas, reference, true);
       if (!streamRef.current || referenceDescriptorRef.current !== reference || document.hidden) return;
       if (!snapshot.face || [snapshot.similarity, snapshot.real, snapshot.live].some((score) => !Number.isFinite(score) || score > 1) || snapshot.similarity < 0.55 || snapshot.real < 0.6 || snapshot.live < 0.6 || faceProofRef.current !== proof) {
         faceProofRef.current = null;
