@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { getInitialLeaveWorkflow, getLeaveApprovalStep, getLeaveRejectionStep } from "./leave";
+import {
+  getInitialLeaveWorkflow,
+  getLeaveApprovalStep,
+  getLeaveRejectionStep,
+  isValidIsoDate,
+  validateLeaveRequestInput,
+} from "./leave";
 
 describe("leave approval permissions", () => {
   it("allows only the direct manager to perform level-one approval", () => {
@@ -43,5 +49,55 @@ describe("leave approval permissions", () => {
     expect(getLeaveRejectionStep("director", null, 10, "pending")).toBe(3);
     expect(getLeaveRejectionStep("director", null, 10, "approved_l2")).toBe(3);
     expect(getLeaveRejectionStep("director", null, 10, "approved")).toBeNull();
+  });
+
+  it("sends an HR employee's own request straight to the board of directors", () => {
+    expect(getInitialLeaveWorkflow("hr", true)).toEqual({ status: "approved_l2", currentStep: 3 });
+    // HR nộp hộ cho nhân viên khác vẫn đi đủ 3 cấp.
+    expect(getInitialLeaveWorkflow("hr", false)).toEqual({ status: "pending", currentStep: 1 });
+    // Tổ trưởng là HR (hiếm) vẫn chuyển BGĐ, không qua HR.
+    expect(getInitialLeaveWorkflow("lead", true)).toEqual({ status: "approved_l2", currentStep: 3 });
+    expect(getLeaveApprovalStep("director", null, 10, "approved_l2", 20, true)).toBe(3);
+  });
+
+  it("never lets HR approve an HR-owned request at level two", () => {
+    // Chính HR đó
+    expect(getLeaveApprovalStep("hr", 20, 10, "approved_l1", 20, true)).toBeNull();
+    // HR khác cũng không duyệt thay; BGĐ duyệt thẳng bước cuối cho đơn HR cũ.
+    expect(getLeaveApprovalStep("hr", 21, 10, "approved_l1", 20, true)).toBeNull();
+    expect(getLeaveApprovalStep("director", null, 10, "approved_l1", 20, true)).toBe(3);
+    expect(getLeaveApprovalStep("director", null, 10, "approved_l1", 30, false)).toBeNull();
+  });
+
+  it("blocks anyone from approving their own request", () => {
+    expect(getLeaveApprovalStep("lead", 10, 10, "pending", 10)).toBeNull();
+    expect(getLeaveApprovalStep("director", 50, 10, "approved_l2", 50)).toBeNull();
+    expect(getLeaveApprovalStep("director", 51, 10, "approved_l2", 50)).toBe(3);
+  });
+});
+
+describe("leave request input validation", () => {
+  const ok = { typeCode: "PN", fromDate: "2026-12-14", toDate: "2026-12-15", days: 2 };
+
+  it("accepts a well-formed request, including half days", () => {
+    expect(validateLeaveRequestInput(ok)).toBeNull();
+    expect(validateLeaveRequestInput({ ...ok, toDate: "2026-12-14", days: 0.5 })).toBeNull();
+  });
+
+  it("rejects bad dates, reversed ranges and cross-year requests", () => {
+    expect(isValidIsoDate("2026-02-30")).toBe(false);
+    expect(isValidIsoDate("14/12/2026")).toBe(false);
+    expect(validateLeaveRequestInput({ ...ok, fromDate: "2026-02-30" })).toMatch(/không hợp lệ/);
+    expect(validateLeaveRequestInput({ ...ok, fromDate: "2026-12-16" })).toMatch(/sau ngày bắt đầu/);
+    expect(validateLeaveRequestInput({ ...ok, toDate: "2027-01-02", days: 3 })).toMatch(/tách/);
+  });
+
+  it("rejects bad day counts and unknown leave types", () => {
+    expect(validateLeaveRequestInput({ ...ok, days: 0 })).toMatch(/lớn hơn 0/);
+    expect(validateLeaveRequestInput({ ...ok, days: -1 })).toMatch(/lớn hơn 0/);
+    expect(validateLeaveRequestInput({ ...ok, days: Number.NaN })).toMatch(/lớn hơn 0/);
+    expect(validateLeaveRequestInput({ ...ok, days: 1.3 })).toMatch(/0,5/);
+    expect(validateLeaveRequestInput({ ...ok, days: 3 })).toMatch(/vượt quá/);
+    expect(validateLeaveRequestInput({ ...ok, typeCode: "XX" })).toMatch(/Loại nghỉ/);
   });
 });

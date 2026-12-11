@@ -26,7 +26,41 @@ export const LEVEL_ONE_APPROVER_SQL = `
   )
 `;
 
-export function getInitialLeaveWorkflow(role: string): { status: "pending" | "approved_l1"; currentStep: 1 | 2 } {
+/** Nhân viên của đơn đang gắn với một tài khoản Nhân sự (HR) còn hoạt động. */
+export const APPLICANT_IS_HR_SQL = `
+  EXISTS (
+    SELECT 1 FROM users hr_user
+    WHERE hr_user.employee_id = lr.employee_id
+      AND hr_user.role = 'hr'
+      AND COALESCE(hr_user.active, 1) = 1
+      AND COALESCE(hr_user.account_type, 'employee') <> 'director'
+  )
+`;
+
+async function isHrEmployee(env: Env, employeeId: number): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT 1 AS yes FROM users
+     WHERE employee_id = ? AND role = 'hr' AND COALESCE(active, 1) = 1
+       AND COALESCE(account_type, 'employee') <> 'director'
+     LIMIT 1`,
+  ).bind(employeeId).first<{ yes: number }>();
+  return !!row;
+}
+
+export const LEAVE_TYPE_CODES = ["PN", "PB", "VR", "TS", "NL", "KP"] as const;
+
+/**
+ * Trạng thái khởi đầu của đơn:
+ *   - Đơn của nhân viên Nhân sự (HR) chuyển thẳng Ban Giám đốc duyệt, để HR
+ *     không tự duyệt cấp 2 đơn của chính mình. Không ghi dấu duyệt cấp 1/2.
+ *   - Tổ trưởng tự xin nghỉ: coi như đã xác nhận cấp 1, chuyển HR.
+ *   - Còn lại bắt đầu từ cấp 1.
+ */
+export function getInitialLeaveWorkflow(
+  role: string,
+  applicantIsHr = false,
+): { status: "pending" | "approved_l1" | "approved_l2"; currentStep: 1 | 2 | 3 } {
+  if (applicantIsHr) return { status: "approved_l2", currentStep: 3 };
   return role === "lead"
     ? { status: "approved_l1", currentStep: 2 }
     : { status: "pending", currentStep: 1 };
@@ -37,14 +71,61 @@ export function getLeaveApprovalStep(
   actorEmployeeId: number | null,
   levelOneApproverId: number | null,
   status: string,
+  applicantEmployeeId: number | null = null,
+  applicantIsHr = false,
 ): 1 | 2 | 3 | null {
+  // Không ai được tự duyệt đơn nghỉ của chính mình ở bất kỳ cấp nào.
+  if (actorEmployeeId !== null && applicantEmployeeId !== null && actorEmployeeId === applicantEmployeeId) {
+    return null;
+  }
   if (role === "lead" && actorEmployeeId !== null && levelOneApproverId === actorEmployeeId && status === "pending") {
     return 1;
   }
-  if (role === "hr" && status === "approved_l1") {
+  // Đơn của HR không đi qua bước HR: HR khác cũng không duyệt cấp 2 thay.
+  if (role === "hr" && status === "approved_l1" && !applicantIsHr) {
     return 2;
   }
-  if (["super", "director"].includes(role) && status === "approved_l2") return 3;
+  if (["super", "director"].includes(role)) {
+    if (status === "approved_l2") return 3;
+    // Đơn HR cũ đang dừng ở bước HR: BGĐ duyệt thẳng bước cuối.
+    if (status === "approved_l1" && applicantIsHr) return 3;
+  }
+  return null;
+}
+
+/** Ngày dạng YYYY-MM-DD và là ngày có thật trên lịch. */
+export function isValidIsoDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * Kiểm tra đầu vào đơn nghỉ ở backend (không dựa vào kiểm tra trên UI).
+ * Trả về thông báo lỗi, hoặc null nếu hợp lệ.
+ */
+export function validateLeaveRequestInput(body: {
+  typeCode?: unknown;
+  fromDate?: unknown;
+  toDate?: unknown;
+  days?: unknown;
+}): string | null {
+  if (typeof body.typeCode !== "string" || !(LEAVE_TYPE_CODES as readonly string[]).includes(body.typeCode)) {
+    return "Loại nghỉ không hợp lệ.";
+  }
+  if (!isValidIsoDate(body.fromDate) || !isValidIsoDate(body.toDate)) {
+    return "Ngày nghỉ không hợp lệ (định dạng YYYY-MM-DD).";
+  }
+  if (body.fromDate > body.toDate) return "Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.";
+  if (body.fromDate.slice(0, 4) !== body.toDate.slice(0, 4)) {
+    return "Đơn nghỉ không được kéo sang năm sau. Vui lòng tách thành 2 đơn theo từng năm.";
+  }
+  const days = typeof body.days === "number" ? body.days : Number.NaN;
+  if (!Number.isFinite(days) || days <= 0) return "Số ngày nghỉ phải lớn hơn 0.";
+  if (!Number.isInteger(days * 2)) return "Số ngày nghỉ chỉ nhận bội số của 0,5 ngày.";
+  const span =
+    (Date.parse(`${body.toDate}T00:00:00Z`) - Date.parse(`${body.fromDate}T00:00:00Z`)) / 86_400_000 + 1;
+  if (days > span) return `Số ngày nghỉ (${days}) vượt quá số ngày trong khoảng đã chọn (${span}).`;
   return null;
 }
 
@@ -108,7 +189,8 @@ export async function listLeaveRequests(
 
   const { results } = await env.DB.prepare(
     `SELECT lr.*, e.name as employee_name, e.code as employee_code,
-            (${LEVEL_ONE_APPROVER_SQL}) AS level_one_approver_id
+            (${LEVEL_ONE_APPROVER_SQL}) AS level_one_approver_id,
+            ${APPLICANT_IS_HR_SQL} AS applicant_is_hr
      FROM leave_requests lr
      JOIN employees e ON e.id = lr.employee_id
      LEFT JOIN departments d ON d.id = e.department_id
@@ -122,7 +204,8 @@ export async function listLeaveRequests(
     const status = String(row.status ?? "");
     const employeeId = Number(row.employee_id);
     const levelOneApproverId = row.level_one_approver_id == null ? null : Number(row.level_one_approver_id);
-    const approvalStep = getLeaveApprovalStep(role, actorEmployeeId, levelOneApproverId, status);
+    const applicantIsHr = Number(row.applicant_is_hr) === 1;
+    const approvalStep = getLeaveApprovalStep(role, actorEmployeeId, levelOneApproverId, status, employeeId, applicantIsHr);
     const rejectionStep = getLeaveRejectionStep(role, actorEmployeeId, levelOneApproverId, status);
     return {
       ...row,
@@ -151,6 +234,16 @@ export async function createLeaveRequest(request: Request, env: Env, userId: num
   if (!body.employeeId || !body.typeCode || !body.fromDate || !body.toDate || body.days === undefined) {
     return error("Thiếu thông tin đơn nghỉ phép", 400);
   }
+  const invalid = validateLeaveRequestInput(body);
+  if (invalid) return error(invalid, 400);
+  const fromDate = body.fromDate as string;
+  const toDate = body.toDate as string;
+  const days = body.days as number;
+
+  const employee = await env.DB.prepare("SELECT id, join_date FROM employees WHERE id = ?")
+    .bind(body.employeeId)
+    .first<{ id: number; join_date: string | null }>();
+  if (!employee) return error("Không tìm thấy nhân viên", 404);
 
   if (role === "staff" || role === "lead") {
     const account = await env.DB.prepare("SELECT employee_id FROM users WHERE id = ?")
@@ -166,15 +259,30 @@ export async function createLeaveRequest(request: Request, env: Env, userId: num
      WHERE employee_id = ? AND status != 'rejected'
        AND from_date <= ? AND to_date >= ?
      LIMIT 1`,
-  ).bind(body.employeeId, body.toDate, body.fromDate).first<{ id: number }>();
+  ).bind(body.employeeId, toDate, fromDate).first<{ id: number }>();
   if (overlapping) {
     return error("Ngày nghỉ bị trùng với một đơn đã gửi trước đó. Vui lòng chọn ngày khác.", 409);
   }
 
+  // Phép năm tự nộp (nhân viên/Tổ trưởng): không vượt số phép còn có thể dùng.
+  // HR nhập hộ được phép vượt để xử lý trường hợp đặc biệt đã thống nhất.
+  if (body.typeCode === "PN" && (role === "staff" || role === "lead")) {
+    const year = Number(fromDate.slice(0, 4));
+    const balance = await computeAnnualLeaveBalance(env, body.employeeId, employee.join_date, year, new Date());
+    const available = balance.remaining - balance.pending;
+    if (days > available) {
+      return error(
+        `Không đủ phép năm: còn ${Math.max(0, available)} ngày có thể dùng (đã trừ ${balance.pending} ngày đang chờ duyệt).`,
+        400,
+      );
+    }
+  }
+
+  const applicantIsHr = await isHrEmployee(env, body.employeeId);
   // Tổ trưởng tự xin nghỉ được tính là đã xác nhận ở cấp Tổ trưởng và chuyển
-  // thẳng sang Nhân sự. Các vai trò khác vẫn bắt đầu từ bước 1.
-  const selfApprovedByLead = role === "lead";
-  const initialWorkflow = getInitialLeaveWorkflow(role);
+  // thẳng sang Nhân sự. Đơn của HR chuyển thẳng Ban Giám đốc.
+  const selfApprovedByLead = role === "lead" && !applicantIsHr;
+  const initialWorkflow = getInitialLeaveWorkflow(role, applicantIsHr);
   const result = await env.DB.prepare(
     `INSERT INTO leave_requests
        (employee_id, type_code, from_date, to_date, days, reason, created_by,
@@ -182,7 +290,7 @@ export async function createLeaveRequest(request: Request, env: Env, userId: num
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
-      body.employeeId, body.typeCode, body.fromDate, body.toDate, body.days,
+      body.employeeId, body.typeCode, fromDate, toDate, days,
       body.reason ?? null, userId,
       initialWorkflow.status,
       initialWorkflow.currentStep,
@@ -195,11 +303,13 @@ export async function createLeaveRequest(request: Request, env: Env, userId: num
     `UPDATE leave_balances SET pending = pending + ?
      WHERE employee_id = ? AND year = CAST(strftime('%Y', ?) AS INTEGER)`
   )
-    .bind(body.days, body.employeeId, body.fromDate)
+    .bind(days, body.employeeId, fromDate)
     .run();
 
-  return json({ id: result.meta.last_row_id }, 201);
+  return json({ id: result.meta.last_row_id, status: initialWorkflow.status }, 201);
 }
+
+const ALREADY_CHANGED = "Đơn nghỉ vừa được người khác xử lý. Vui lòng tải lại danh sách.";
 
 interface LeaveApprovalBody {
   action?: "approve" | "reject";
@@ -216,7 +326,8 @@ export async function updateLeaveRequest(
 ): Promise<Response> {
   const body = await readJson<LeaveApprovalBody>(request);
   const leave = await env.DB.prepare(
-    `SELECT lr.*, (${LEVEL_ONE_APPROVER_SQL}) AS level_one_approver_id
+    `SELECT lr.*, (${LEVEL_ONE_APPROVER_SQL}) AS level_one_approver_id,
+            ${APPLICANT_IS_HR_SQL} AS applicant_is_hr
      FROM leave_requests lr
      JOIN employees e ON e.id = lr.employee_id
      LEFT JOIN departments d ON d.id = e.department_id
@@ -224,6 +335,7 @@ export async function updateLeaveRequest(
   ).bind(id).first<{
     employee_id: number;
     level_one_approver_id: number | null;
+    applicant_is_hr: number;
     type_code: string;
     days: number;
     from_date: string;
@@ -236,7 +348,10 @@ export async function updateLeaveRequest(
     .bind(userId)
     .first<{ employee_id: number | null }>();
   const actorEmployeeId = account?.employee_id ?? null;
-  const approvalStep = getLeaveApprovalStep(role, actorEmployeeId, leave.level_one_approver_id, leave.status);
+  const approvalStep = getLeaveApprovalStep(
+    role, actorEmployeeId, leave.level_one_approver_id, leave.status,
+    leave.employee_id, Number(leave.applicant_is_hr) === 1,
+  );
   const rejectionStep = getLeaveRejectionStep(role, actorEmployeeId, leave.level_one_approver_id, leave.status);
   if (leave.status === "approved" || leave.status === "rejected") {
     return error("Đơn nghỉ này đã được xử lý.", 409);
@@ -246,12 +361,13 @@ export async function updateLeaveRequest(
     if (!rejectionStep) return error("Bạn không có quyền từ chối đơn nghỉ này.", 403);
     const rejectionReason = body.rejectionReason?.trim();
     if (!rejectionReason) return error("Vui lòng nhập lý do không duyệt phép.", 400);
-    await env.DB.prepare(
+    const rejected = await env.DB.prepare(
       `UPDATE leave_requests
        SET status = 'rejected', current_step = 0,
            rejected_by = ?, rejected_at = datetime('now'), rejected_step = ?, rejection_reason = ?
-       WHERE id = ?`,
-    ).bind(userId, rejectionStep, rejectionReason, id).run();
+       WHERE id = ? AND status = ?`,
+    ).bind(userId, rejectionStep, rejectionReason, id, leave.status).run();
+    if (!rejected.meta.changes) return error(ALREADY_CHANGED, 409);
     await env.DB.prepare(
       `UPDATE leave_balances SET pending = MAX(0, pending - ?)
        WHERE employee_id = ? AND year = CAST(strftime('%Y', ?) AS INTEGER)`
@@ -264,28 +380,33 @@ export async function updateLeaveRequest(
   if (body.action === "approve") {
     if (!approvalStep) return error("Bạn chưa đến lượt duyệt đơn nghỉ này.", 403);
     if (approvalStep === 1) {
-      await env.DB.prepare(
-        "UPDATE leave_requests SET status = 'approved_l1', current_step = 2, approved_l1_by = ?, approved_l1_at = datetime('now') WHERE id = ?"
+      const res = await env.DB.prepare(
+        "UPDATE leave_requests SET status = 'approved_l1', current_step = 2, approved_l1_by = ?, approved_l1_at = datetime('now') WHERE id = ? AND status = ?"
       )
-        .bind(userId, id)
+        .bind(userId, id, leave.status)
         .run();
+      if (!res.meta.changes) return error(ALREADY_CHANGED, 409);
       return json({ success: true, status: "approved_l1" });
     }
 
     if (approvalStep === 2) {
-      await env.DB.prepare(
-        "UPDATE leave_requests SET status = 'approved_l2', current_step = 3, approved_l2_by = ?, approved_l2_at = datetime('now') WHERE id = ?"
+      const res = await env.DB.prepare(
+        "UPDATE leave_requests SET status = 'approved_l2', current_step = 3, approved_l2_by = ?, approved_l2_at = datetime('now') WHERE id = ? AND status = ?"
       )
-        .bind(userId, id)
+        .bind(userId, id, leave.status)
         .run();
+      if (!res.meta.changes) return error(ALREADY_CHANGED, 409);
       return json({ success: true, status: "approved_l2" });
     }
 
-    await env.DB.prepare(
-      "UPDATE leave_requests SET status = 'approved', current_step = 4, approved_l3_by = ?, approved_l3_at = datetime('now') WHERE id = ?"
+    const finalRes = await env.DB.prepare(
+      "UPDATE leave_requests SET status = 'approved', current_step = 4, approved_l3_by = ?, approved_l3_at = datetime('now') WHERE id = ? AND status = ?"
     )
-      .bind(userId, id)
+      .bind(userId, id, leave.status)
       .run();
+    // Chỉ người cập nhật thành công mới cộng số phép/áp công — tránh cộng đôi
+    // khi hai người cùng bấm duyệt.
+    if (!finalRes.meta.changes) return error(ALREADY_CHANGED, 409);
 
     await env.DB.prepare(
       `UPDATE leave_balances SET used = used + ?, pending = MAX(0, pending - ?)
@@ -332,25 +453,20 @@ function annualEntitlement(joinDate: string | null | undefined, now: Date): numb
  * leave_balances vốn cộng nhầm cả phép khác loại):
  *   - entitled: theo thâm niên từ ngày vào làm.
  *   - used   : tổng ngày đơn PN (phép năm) đã duyệt xong trong năm.
- *   - pending: tổng ngày đơn PN đang chờ duyệt trong năm.
+ *   - pending: tổng ngày đơn PN đang chờ duyệt (cả 3 cấp) trong năm.
  *   - carried: chuyển kỳ từ bảng leave_balances nếu có, mặc định 0.
  */
-export async function getLeaveBalance(_request: Request, env: Env, employeeId: string, userId = 0, role = ""): Promise<Response> {
-  if (!(await canAccessEmployee(env, userId, role, Number(employeeId)))) {
-    return error("Bạn không có quyền xem phép của nhân viên này.", 403);
-  }
-  const now = new Date();
-  const year = now.getFullYear();
-
-  const emp = await env.DB.prepare("SELECT join_date FROM employees WHERE id = ?")
-    .bind(employeeId)
-    .first<{ join_date: string | null }>();
-  if (!emp) return error("Không tìm thấy nhân viên", 404);
-
+export async function computeAnnualLeaveBalance(
+  env: Env,
+  employeeId: number,
+  joinDate: string | null,
+  year: number,
+  now: Date,
+): Promise<{ entitled: number; carried: number; used: number; pending: number; remaining: number }> {
   const agg = await env.DB.prepare(
     `SELECT
        COALESCE(SUM(CASE WHEN status = 'approved' THEN days ELSE 0 END), 0) AS used,
-       COALESCE(SUM(CASE WHEN status IN ('pending', 'approved_l1') THEN days ELSE 0 END), 0) AS pending
+       COALESCE(SUM(CASE WHEN status IN ('pending', 'approved_l1', 'approved_l2') THEN days ELSE 0 END), 0) AS pending
      FROM leave_requests
      WHERE employee_id = ? AND type_code = 'PN'
        AND CAST(strftime('%Y', from_date) AS INTEGER) = ?`
@@ -364,21 +480,32 @@ export async function getLeaveBalance(_request: Request, env: Env, employeeId: s
     .bind(employeeId, year)
     .first<{ carried: number }>();
 
-  const entitled = annualEntitlement(emp.join_date, now);
+  const entitled = annualEntitlement(joinDate, now);
   const carried = stored?.carried ?? 0;
   const used = agg?.used ?? 0;
   const pending = agg?.pending ?? 0;
-  const remaining = entitled + carried - used;
+  return { entitled, carried, used, pending, remaining: entitled + carried - used };
+}
+
+export async function getLeaveBalance(_request: Request, env: Env, employeeId: string, userId = 0, role = ""): Promise<Response> {
+  if (!(await canAccessEmployee(env, userId, role, Number(employeeId)))) {
+    return error("Bạn không có quyền xem phép của nhân viên này.", 403);
+  }
+  const now = new Date();
+  const year = now.getFullYear();
+
+  const emp = await env.DB.prepare("SELECT join_date FROM employees WHERE id = ?")
+    .bind(employeeId)
+    .first<{ join_date: string | null }>();
+  if (!emp) return error("Không tìm thấy nhân viên", 404);
+
+  const balance = await computeAnnualLeaveBalance(env, Number(employeeId), emp.join_date, year, now);
 
   return json({
     data: {
       employee_id: Number(employeeId),
       year,
-      entitled,
-      carried,
-      used,
-      pending,
-      remaining,
+      ...balance,
     },
   });
 }

@@ -14,7 +14,7 @@ import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { type Go, todayLabel } from "./nav";
 import { ItSelfieTest } from './it-selfie-test';
 import { FaceGuide } from './face-guide';
-import { FaceSession } from '@/lib/face-session';
+import { FACE_THRESHOLDS, FaceSession } from '@/lib/face-session';
 
 const WORKPLACE = "Xưởng Cơ khí Tiến Huy — Xưởng A";
 type Geo = { lat: number; lng: number; acc: number } | null;
@@ -111,13 +111,18 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
   const faceProofRef = useRef<FaceProof | null>(null);
   const faceVerifiedAtRef = useRef(0);
   const geoWatchRef = useRef<number | null>(null);
+  // Giá trị mới nhất cho vòng nhận diện (chạy ngoài chu kỳ render).
+  const geoRef = useRef<Geo>(null);
+  const takeSnapshotRef = useRef<() => Promise<"ok" | "failed" | "skipped">>(async () => "skipped");
 
   // Đã có giờ vào mà chưa có giờ ra → lần chấm này là CHẤM RA. Đủ cả hai → xong.
   const mode: "in" | "out" = today?.time_in && !today?.time_out ? "out" : "in";
   const bothDone = !!(today?.time_in && today?.time_out);
 
   const acceptPosition = useCallback((p: GeolocationPosition) => {
-    setGeo({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) });
+    const next = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) };
+    geoRef.current = next;
+    setGeo(next);
     setGeoErr(null);
   }, []);
 
@@ -184,6 +189,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
     faceVerifiedAtRef.current = 0;
     const session = new FaceSession(crypto.getRandomValues(new Uint8Array(1))[0] < 128 ? "blink" : "turn");
     let waitingSince = Date.now();
+    let snapshotFailures = 0;
     let lastVideoTime = -1;
     const invalidate = () => {
       session.reset();
@@ -226,11 +232,15 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
           if (captureBusyRef.current) continue;
           if (document.hidden) { invalidate(); continue; }
           lastFaceSampleAtRef.current = Date.now();
+          const leftClosed = result.gestures.includes("blink left eye");
+          const rightClosed = result.gestures.includes("blink right eye");
           const status = session.update({
             present: !!result.face,
             similarity: result.similarity, real: result.real, live: result.live,
-            blinking: result.gestures.includes("blink left eye") && result.gestures.includes("blink right eye"),
-            eyesOpen: !result.gestures.includes("blink left eye") && !result.gestures.includes("blink right eye"),
+            blinking: leftClosed && rightClosed,
+            leftClosed,
+            rightClosed,
+            eyesOpen: !leftClosed && !rightClosed,
             facing: result.gestures.includes("facing center") ? "center" : result.gestures.some((gesture) => gesture === "facing left" || gesture === "facing right") ? "side" : undefined,
           }, Date.now());
           const proof = { similarity: result.similarity, real: result.real, live: result.live, blinkVerified: status.blinkVerified, livenessVerified: status.livenessVerified, livenessChallenge: status.livenessChallenge };
@@ -238,12 +248,29 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
             if (!faceProofRef.current) faceVerifiedAtRef.current = Date.now();
             faceProofRef.current = proof;
             waitingSince = Date.now();
+            if (!geoRef.current) {
+              setFaceCheck({ ...proof, ...status, message: "Đã xác minh khuôn mặt. Đang chờ định vị GPS để chụp…" });
+              await new Promise((resolve) => setTimeout(resolve, 120));
+              continue;
+            }
             setFaceCheck({ ...proof, ...status });
+            // Tự động chụp ngay khung hình vừa đạt — người dùng không phải giữ
+            // máy yên để bấm nút. Ảnh vẫn được kiểm tra lại đủ ngưỡng.
+            const outcome = await takeSnapshotRef.current();
+            if (cancelled || outcome === "ok") return;
+            if (outcome === "failed") {
+              snapshotFailures += 1;
+              if (snapshotFailures >= 3) {
+                snapshotFailures = 0;
+                invalidate();
+                setFaceCheck((current) => ({ ...current, verified: false, message: "Ảnh chụp chưa rõ. Giữ mặt trong khung, đủ sáng và làm lại thử thách." }));
+              }
+            }
             await new Promise((resolve) => setTimeout(resolve, 120));
             continue;
           }
           const message = status.message + (Date.now() - waitingSince > 15000
-            ? " Nếu chờ lâu: làm theo thao tác đang hiển thị, giữ máy yên và kiểm tra ánh sáng."
+            ? " Nếu chờ lâu: làm theo thao tác đang hiển thị và kiểm tra ánh sáng."
             : "");
           faceProofRef.current = null;
           faceVerifiedAtRef.current = 0;
@@ -262,46 +289,43 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
     return () => { cancelled = true; document.removeEventListener("visibilitychange", onVisibility); referenceDescriptorRef.current = null; };
   }, [referencePhotoUrl, step, verificationAttempt]);
 
-  async function capture() {
-    if (captureBusyRef.current) return;
-    if (!faceCheck.verified || !faceProofRef.current || Date.now() - faceVerifiedAtRef.current > 5000 || Date.now() - lastFaceSampleAtRef.current > 1500 || document.hidden) {
-      faceProofRef.current = null;
-      faceVerifiedAtRef.current = 0;
-      setFaceCheck((current) => ({ ...current, verified: false, message: "Vui lòng nhìn camera và thực hiện lại thử thách" }));
-      return;
+  // Chụp + kiểm tra lại đúng khung hình được đóng băng. Gọi tự động từ vòng
+  // nhận diện ngay khi xác minh xong; nút bấm chỉ là đường dự phòng.
+  // "failed": ảnh trượt ngưỡng, vòng nhận diện thử khung kế tiếp mà KHÔNG bắt
+  // người dùng làm lại thử thách.
+  async function takeSnapshot(): Promise<"ok" | "failed" | "skipped"> {
+    if (captureBusyRef.current) return "skipped";
+    const geoNow = geoRef.current;
+    if (!faceProofRef.current || !geoNow || Date.now() - faceVerifiedAtRef.current > 5000 || Date.now() - lastFaceSampleAtRef.current > 1500 || document.hidden) {
+      return "skipped";
     }
     const v = videoRef.current;
-    if (!v || !v.videoWidth) { setCamErr("Camera chưa sẵn sàng."); return; }
+    if (!v || !v.videoWidth) { setCamErr("Camera chưa sẵn sàng."); return "skipped"; }
     const canvas = document.createElement("canvas");
     const scale = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
     canvas.width = Math.round(v.videoWidth * scale);
     canvas.height = Math.round(v.videoHeight * scale);
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) return "skipped";
     ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
     // Verify the exact frozen frame, not just the preceding video frame.
     const proof = faceProofRef.current;
     const reference = referenceDescriptorRef.current;
-    if (!reference) return;
+    if (!reference) return "skipped";
     captureBusyRef.current = true;
     setCapturing(true);
     try {
       const { analyzeLiveFace } = await import('@/lib/face-verification');
       const snapshot = await analyzeLiveFace(canvas, reference, true);
-      if (!streamRef.current || referenceDescriptorRef.current !== reference || document.hidden) return;
-      if (!snapshot.face || [snapshot.similarity, snapshot.real, snapshot.live].some((score) => !Number.isFinite(score) || score > 1) || snapshot.similarity < 0.55 || snapshot.real < 0.6 || snapshot.live < 0.6 || faceProofRef.current !== proof) {
-        faceProofRef.current = null;
-        faceVerifiedAtRef.current = 0;
-        setFaceCheck((current) => ({ ...current, verified: false, message: 'Ảnh chụp chưa đạt. Giữ một khuôn mặt rõ trong camera và xác minh lại.' }));
-        setVerificationAttempt((value) => value + 1);
-        return;
+      if (!streamRef.current || referenceDescriptorRef.current !== reference || document.hidden) return "skipped";
+      if (!snapshot.face || [snapshot.similarity, snapshot.real, snapshot.live].some((score) => !Number.isFinite(score) || score > 1) || snapshot.similarity < FACE_THRESHOLDS.similarity || snapshot.real < FACE_THRESHOLDS.real || snapshot.live < FACE_THRESHOLDS.live || !proof) {
+        setFaceCheck((current) => ({ ...current, message: 'Ảnh vừa chụp hơi mờ, đang chụp lại tự động…' }));
+        return "failed";
       }
       faceProofRef.current = { ...proof, similarity: snapshot.similarity, real: snapshot.real, live: snapshot.live };
     } catch {
-      faceProofRef.current = null;
-      setFaceCheck((current) => ({ ...current, verified: false, message: 'Chưa kiểm tra được ảnh chụp. Vui lòng xác minh lại.' }));
-      setVerificationAttempt((value) => value + 1);
-      return;
+      setFaceCheck((current) => ({ ...current, message: 'Chưa kiểm tra được ảnh chụp, đang thử lại…' }));
+      return "failed";
     } finally {
       captureBusyRef.current = false;
       setCapturing(false);
@@ -317,11 +341,24 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
     ctx.font = `600 ${Math.round(canvas.width * 0.028)}px 'Be Vietnam Pro', sans-serif`;
     ctx.fillText(workplace, pad + 12, canvas.height - pad - 44);
     ctx.font = `500 ${Math.round(canvas.width * 0.024)}px 'IBM Plex Mono', monospace`;
-    ctx.fillText(geo ? `${fmtCoord(geo.lat, geo.lng)} · ${date} ${time}` : `${date} ${time}`, pad + 12, canvas.height - pad - 20);
+    ctx.fillText(`${fmtCoord(geoNow.lat, geoNow.lng)} · ${date} ${time}`, pad + 12, canvas.height - pad - 20);
     setPhoto(canvas.toDataURL("image/jpeg", 0.82));
     setStamp({ time, date });
+    setFaceCheck((current) => ({ ...current, ...faceProofRef.current, verified: true }));
     stopCam();
     setStep("confirm");
+    return "ok";
+  }
+  // Vòng nhận diện gọi bản takeSnapshot mới nhất (có state hiện tại).
+  useEffect(() => { takeSnapshotRef.current = takeSnapshot; });
+
+  async function capture() {
+    const outcome = await takeSnapshot();
+    if (outcome === "skipped" && !captureBusyRef.current) {
+      setFaceCheck((current) => ({ ...current, verified: false, message: "Vui lòng nhìn camera và làm theo thử thách đang hiển thị." }));
+    } else if (outcome === "failed") {
+      setFaceCheck((current) => ({ ...current, message: "Ảnh chụp chưa rõ. Giữ mặt trong khung, hệ thống sẽ tự chụp lại." }));
+    }
   }
 
   async function record() {
@@ -394,7 +431,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
             <MCard className="px-4">
               <Row icon={<ScanFace size={18} className="text-[var(--color-success)]" />} label={testMode ? 'Đối chiếu ảnh mẫu thử' : 'Đối chiếu ảnh hồ sơ'} value={`${Math.round(faceCheck.similarity * 100)}%`} ok />
               <Row icon={<Camera size={18} className="text-[var(--color-success)]" />} label="Khuôn mặt trực tiếp" value="Đã xác nhận" ok />
-              <Row icon={<Check size={18} className="text-[var(--color-success)]" />} label="Chớp mắt" value="Đã xác nhận" ok />
+              <Row icon={<Check size={18} className="text-[var(--color-success)]" />} label={faceCheck.livenessChallenge === "turn" ? "Quay đầu" : "Chớp mắt"} value="Đã xác nhận" ok />
               <Row icon={<LocateFixed size={18} className="text-[var(--color-success)]" />} label="Vị trí GPS" value={geo ? "Đã ghi nhận" : "Chưa xác định"} ok={!!geo} />
               <Row icon={<Clock size={18} className="text-[var(--color-accent)]" />} label={testMode ? 'Giờ thử' : 'Giờ vào'} value={testMode ? stamp?.time || '—' : `${stamp?.time} · ${late ? "Trễ" : "Đúng giờ"}`} last />
             </MCard>
@@ -485,11 +522,11 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
 
           <div className="flex items-start gap-2 text-[12px] leading-snug text-[var(--color-text-muted)]">
             <Info size={16} className="mt-0.5 flex-none text-[var(--color-text-lighter)]" />
-            Nhìn thẳng camera, để rõ toàn bộ khuôn mặt và làm theo thử thách chớp cả hai mắt hoặc quay đầu đang hiển thị. Vòng nét đứt chỉ để hướng dẫn, không cần khớp sát khuôn mặt vào vòng. Hệ thống vẫn kiểm tra khuôn mặt với {testMode ? 'ảnh mẫu thử' : 'ảnh hồ sơ'}.
+            Nhìn thẳng camera và làm theo thử thách đang hiển thị (chớp mắt hoặc quay đầu). <b>Xác minh xong hệ thống tự chụp</b> — không cần bấm nút. Rung tay hay lệch khung một chút không làm mất tiến trình. Vòng nét đứt chỉ để hướng dẫn; khuôn mặt vẫn được đối chiếu với {testMode ? 'ảnh mẫu thử' : 'ảnh hồ sơ'}.
           </div>
 
           <MButton onClick={capture} disabled={capturing || !geo || !!camErr || !faceCheck.verified} tone={mode === "out" ? "success" : "accent"} className="h-[54px]">
-            {mode === "out" ? <LogOut size={22} /> : <Camera size={22} />} Chụp &amp; Chấm công {mode === "out" ? "ra" : "vào"}
+            {capturing ? <Loader2 size={22} className="animate-spin" /> : mode === "out" ? <LogOut size={22} /> : <Camera size={22} />} {capturing ? "Đang chụp…" : `Chụp & Chấm công ${mode === "out" ? "ra" : "vào"}`}
           </MButton>
         </div>
       </MBody>
