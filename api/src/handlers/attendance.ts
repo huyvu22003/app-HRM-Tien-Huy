@@ -182,9 +182,9 @@ export async function listAttendancePeriods(_request: Request, env: Env): Promis
   return json({ data: results.map((r) => r.period) });
 }
 
-// Loại đơn nghỉ → cột chấm công tương ứng. Thai sản (TS) theo dõi riêng, không map.
-const LEAVE_COL: Record<string, "pn" | "pb" | "vr" | "pc" | "pt" | "tnld"> = {
-  PN: "pn", PB: "pb", VR: "vr", PC: "pc", PT: "pt", TNLD: "tnld",
+// Loại đơn nghỉ → cột chấm công tương ứng.
+const LEAVE_COL: Record<string, "pn" | "pb" | "vr" | "pc" | "pts" | "pt" | "tnld"> = {
+  PN: "pn", PB: "pb", VR: "vr", PC: "pc", TS: "pts", PT: "pt", TNLD: "tnld",
 };
 
 export interface ApprovedLeaveRecord {
@@ -258,7 +258,7 @@ export async function listLeaveSuggestions(request: Request, env: Env): Promise<
      WHERE lr.status = 'approved'
        AND COALESCE(lr.applied, 0) = 0
        AND strftime('%Y-%m', lr.from_date) = ?
-       AND lr.type_code IN ('PN','PB','VR','PC','PT','TNLD')
+       AND lr.type_code IN ('PN','PB','VR','PC','TS','PT','TNLD')
      ORDER BY e.code`,
   )
     .bind(period, period)
@@ -269,7 +269,7 @@ export async function listLeaveSuggestions(request: Request, env: Env): Promise<
 
 /**
  * POST /api/attendance/apply-leave { leaveId }
- * Cộng số ngày của đơn nghỉ đã duyệt vào đúng cột (PN/PB/VR/PC/PT/TNLĐ) của dòng
+ * Cộng số ngày của đơn nghỉ đã duyệt vào đúng cột (PN/PB/VR/PC/PTS/PT/TNLĐ) của dòng
  * chấm công kỳ tương ứng, tính lại KP & ngày phép 100%, rồi đánh dấu đơn đã áp.
  */
 export async function applyLeaveToAttendance(request: Request, env: Env): Promise<Response> {

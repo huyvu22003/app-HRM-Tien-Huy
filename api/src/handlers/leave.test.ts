@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildLeaveSummary,
   getInitialLeaveWorkflow,
   getLeaveApprovalStep,
   getLeaveRejectionStep,
@@ -99,5 +100,30 @@ describe("leave request input validation", () => {
     expect(validateLeaveRequestInput({ ...ok, days: 1.3 })).toMatch(/0,5/);
     expect(validateLeaveRequestInput({ ...ok, days: 3 })).toMatch(/vượt quá/);
     expect(validateLeaveRequestInput({ ...ok, typeCode: "XX" })).toMatch(/Loại nghỉ/);
+  });
+});
+
+describe("leave summary", () => {
+  it("shows approved leave days in the selected month and year-to-date", () => {
+    const summary = buildLeaveSummary([
+      { employee_id: 1, employee_name: "Nguyễn A", employee_code: "001", type_code: "PB", from_date: "2026-02-28", to_date: "2026-03-02", days: 3 },
+      { employee_id: 1, employee_name: "Nguyễn A", employee_code: "001", type_code: "VR", from_date: "2026-01-10", to_date: "2026-01-10", days: 1 },
+      { employee_id: 1, employee_name: "Nguyễn A", employee_code: "001", type_code: "TS", from_date: "2026-03-12", to_date: "2026-03-14", days: 3 },
+    ], "2026-03");
+
+    expect(summary).toHaveLength(1);
+    expect(summary[0].monthly.PB).toBe(2);
+    expect(summary[0].cumulative.PB).toBe(3);
+    expect(summary[0].monthly.VR).toBe(0);
+    expect(summary[0].cumulative.VR).toBe(1);
+    expect(summary[0].monthly.TS).toBe(3);
+    expect(summary[0].cumulative.TS).toBe(3);
+  });
+
+  it("does not include annual leave in the requested six-column summary", () => {
+    const summary = buildLeaveSummary([
+      { employee_id: 1, employee_name: "Nguyễn A", employee_code: "001", type_code: "PN", from_date: "2026-03-01", to_date: "2026-03-01", days: 1 },
+    ], "2026-03");
+    expect(summary).toEqual([]);
   });
 });

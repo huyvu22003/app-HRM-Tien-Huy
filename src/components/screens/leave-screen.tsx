@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Plus, X, CheckCircle2, Clock, XCircle, Loader2 } from "lucide-react";
-import { fetchLeaveRequests, createLeaveRequest, fetchLeaveBalance, updateLeaveRequest, type ApiLeaveRequest } from "@/lib/api";
+import { fetchLeaveRequests, createLeaveRequest, fetchLeaveBalance, updateLeaveRequest, type ApiLeaveRequest, type LeaveSummaryCode } from "@/lib/api";
 import { useQuery } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth-context";
 import { cn, formatDate } from "@/lib/utils";
@@ -14,11 +14,20 @@ const CREATE_TYPES: { code: string; label: string }[] = [
   { code: "PN", label: "Phép năm" },
   { code: "PB", label: "Phép bệnh" },
   { code: "VR", label: "Việc riêng" },
+  { code: "TS", label: "Phép thai sản" },
   { code: "PC", label: "Phép cưới" },
   { code: "PT", label: "Phép tang" },
   { code: "TNLD", label: "Tai nạn LĐ" },
 ];
 const TYPE_LABEL: Record<string, string> = Object.fromEntries(CREATE_TYPES.map((t) => [t.code, t.label]));
+const SUMMARY_TYPES: { code: LeaveSummaryCode; label: string }[] = [
+  { code: "VR", label: "Việc riêng" },
+  { code: "PB", label: "Phép bệnh" },
+  { code: "TS", label: "Phép thai sản" },
+  { code: "PC", label: "Phép cưới" },
+  { code: "PT", label: "Phép tang" },
+  { code: "TNLD", label: "Tai nạn lao động" },
+];
 
 type Tab = "requests" | "maternity";
 type StatusFilter = "all" | "pending" | "approved" | "rejected";
@@ -126,6 +135,7 @@ export function LeaveScreen({ period }: { period: string }) {
 
   const { data, isLoading, refetch } = useQuery(() => fetchLeaveRequests({ period }), [period]);
   const requests: ApiLeaveRequest[] = data?.data ?? [];
+  const summary = data?.summary ?? [];
 
   // Số dư phép năm của chính người đăng nhập (tính thật từ thâm niên + đơn đã duyệt).
   const { data: balanceData } = useQuery(
@@ -220,6 +230,41 @@ export function LeaveScreen({ period }: { period: string }) {
               <li>Cộng thêm 1 ngày phép cho mỗi 5 năm thâm niên.</li>
               <li>Tối đa 2 ngày phép năm (PN) được dùng mỗi tháng.</li>
             </ul>
+          </div>
+
+          <div className="rounded-[14px] border border-[var(--color-border)] bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border-light)] px-4 py-3">
+              <div className="text-[13px] font-semibold text-[var(--color-text-primary)]">Tổng hợp ngày nghỉ theo nhân viên — {period.slice(5, 7)}/{period.slice(0, 4)}</div>
+              <div className="text-[11px] text-[var(--color-text-muted)]">Số lớn: trong tháng · Lũy kế: từ đầu năm đến hết tháng</div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px] text-[12.5px]">
+                <thead>
+                  <tr className="text-left text-[11px] uppercase tracking-wide text-[var(--color-text-lighter)]">
+                    <th className="px-4 py-3 font-medium">Nhân viên</th>
+                    {SUMMARY_TYPES.map((type) => <th key={type.code} className="px-3 py-3 text-center font-medium">{type.label}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {summary.length === 0 ? (
+                    <tr><td colSpan={7} className="px-4 py-8 text-center text-[var(--color-text-muted)]">Chưa có ngày nghỉ đã duyệt trong kỳ này.</td></tr>
+                  ) : summary.map((row) => (
+                    <tr key={row.employee_id} className="border-t border-[var(--color-border-light)]">
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-[var(--color-text-primary)]">{row.employee_name}</div>
+                        <div className="text-[11px] text-[var(--color-text-lighter)]">{row.employee_code}</div>
+                      </td>
+                      {SUMMARY_TYPES.map((type) => (
+                        <td key={type.code} className="px-3 py-3 text-center">
+                          <div className="font-[family-name:var(--font-mono)] text-[15px] font-semibold text-[var(--color-text-primary)]">{row.monthly[type.code] ?? 0}</div>
+                          <div className="text-[10.5px] text-[var(--color-text-muted)]">Lũy kế: {row.cumulative[type.code] ?? 0}</div>
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <div className="flex items-center justify-between">

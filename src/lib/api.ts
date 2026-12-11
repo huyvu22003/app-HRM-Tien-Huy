@@ -777,6 +777,15 @@ export interface ApiLeaveBalance {
   remaining: number;
 }
 
+export type LeaveSummaryCode = "VR" | "PB" | "TS" | "PC" | "PT" | "TNLD";
+export interface ApiLeaveSummary {
+  employee_id: number;
+  employee_name: string;
+  employee_code: string;
+  monthly: Record<LeaveSummaryCode, number>;
+  cumulative: Record<LeaveSummaryCode, number>;
+}
+
 export function fetchLeaveRequests(params?: {
   employeeId?: number;
   status?: string;
@@ -787,7 +796,7 @@ export function fetchLeaveRequests(params?: {
   if (params?.status) q.set("status", params.status);
   if (params?.period) q.set("period", params.period);
   const qs = q.toString();
-  return api.get<{ data: ApiLeaveRequest[] }>(
+  return api.get<{ data: ApiLeaveRequest[]; summary: ApiLeaveSummary[]; summary_period: string | null }>(
     `/leave/requests${qs ? `?${qs}` : ""}`,
   );
 }

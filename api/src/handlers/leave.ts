@@ -3,6 +3,66 @@ import { json, error, readJson, getParams } from "../utils";
 import { canAccessEmployee } from "./access-scope";
 import { applyApprovedLeaveRecordToAttendance } from "./attendance";
 
+export const LEAVE_TYPE_CODES = ["PN", "PB", "VR", "TS", "PC", "PT", "TNLD"] as const;
+const LEAVE_SUMMARY_TYPES = ["VR", "PB", "TS", "PC", "PT", "TNLD"] as const;
+type LeaveSummaryType = (typeof LEAVE_SUMMARY_TYPES)[number];
+
+interface ApprovedLeaveForSummary {
+  employee_id: number;
+  employee_name: string;
+  employee_code: string;
+  type_code: string;
+  from_date: string;
+  to_date: string;
+  days: number;
+}
+
+function overlapDays(from: string, to: string, rangeFrom: string, rangeTo: string): number {
+  const start = Math.max(Date.parse(`${from}T00:00:00Z`), Date.parse(`${rangeFrom}T00:00:00Z`));
+  const end = Math.min(Date.parse(`${to}T00:00:00Z`), Date.parse(`${rangeTo}T00:00:00Z`));
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 0;
+  return Math.floor((end - start) / 86_400_000) + 1;
+}
+
+function proratedDays(row: ApprovedLeaveForSummary, rangeFrom: string, rangeTo: string): number {
+  const totalCalendarDays = overlapDays(row.from_date, row.to_date, row.from_date, row.to_date);
+  if (!totalCalendarDays) return 0;
+  const days = overlapDays(row.from_date, row.to_date, rangeFrom, rangeTo);
+  return +((days * Number(row.days || 0)) / totalCalendarDays).toFixed(2);
+}
+
+export function buildLeaveSummary(rows: ApprovedLeaveForSummary[], period: string) {
+  const [year, month] = period.split("-").map(Number);
+  const monthStart = `${period}-01`;
+  const monthEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  const yearStart = `${year}-01-01`;
+  const byEmployee = new Map<number, {
+    employee_id: number;
+    employee_name: string;
+    employee_code: string;
+    monthly: Record<LeaveSummaryType, number>;
+    cumulative: Record<LeaveSummaryType, number>;
+  }>();
+  const emptyTotals = () => Object.fromEntries(LEAVE_SUMMARY_TYPES.map((code) => [code, 0])) as Record<LeaveSummaryType, number>;
+
+  for (const row of rows) {
+    if (!LEAVE_SUMMARY_TYPES.includes(row.type_code as LeaveSummaryType)) continue;
+    const code = row.type_code as LeaveSummaryType;
+    const item = byEmployee.get(row.employee_id) ?? {
+      employee_id: row.employee_id,
+      employee_name: row.employee_name,
+      employee_code: row.employee_code,
+      monthly: emptyTotals(),
+      cumulative: emptyTotals(),
+    };
+    item.monthly[code] = +(item.monthly[code] + proratedDays(row, monthStart, monthEnd)).toFixed(2);
+    item.cumulative[code] = +(item.cumulative[code] + proratedDays(row, yearStart, monthEnd)).toFixed(2);
+    byEmployee.set(row.employee_id, item);
+  }
+
+  return [...byEmployee.values()].sort((a, b) => a.employee_code.localeCompare(b.employee_code, "vi", { numeric: true }));
+}
+
 // Cấp duyệt đầu tiên là quản lý trực tiếp. Nếu bộ phận không có Tổ trưởng,
 // dùng Trưởng phòng được khai báo cho bộ phận (hoặc theo chức danh) thay thế.
 export const LEVEL_ONE_APPROVER_SQL = `
@@ -46,8 +106,6 @@ async function isHrEmployee(env: Env, employeeId: number): Promise<boolean> {
   ).bind(employeeId).first<{ yes: number }>();
   return !!row;
 }
-
-export const LEAVE_TYPE_CODES = ["PN", "PB", "VR", "TS", "NL", "KP"] as const;
 
 /**
  * Trạng thái khởi đầu của đơn:
@@ -217,7 +275,38 @@ export async function listLeaveRequests(
     };
   });
 
-  return json({ data });
+  let summary: ReturnType<typeof buildLeaveSummary> = [];
+  if (params.period && /^\d{4}-\d{2}$/.test(params.period)) {
+    const [year, month] = params.period.split("-").map(Number);
+    const nextMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+    const summaryConditions = ["lr.status = 'approved'", "lr.from_date < ?", "lr.to_date >= ?"];
+    const summaryArgs: unknown[] = [nextMonth, `${year}-01-01`];
+    if (role === "staff") {
+      if (!actorEmployeeId) return json({ data, summary });
+      summaryConditions.push("lr.employee_id = ?");
+      summaryArgs.push(actorEmployeeId);
+    } else if (role === "lead") {
+      if (!actorEmployeeId) return json({ data, summary });
+      summaryConditions.push(`(lr.employee_id = ? OR (${LEVEL_ONE_APPROVER_SQL}) = ?)`);
+      summaryArgs.push(actorEmployeeId, actorEmployeeId);
+    }
+    if (params.employeeId) {
+      summaryConditions.push("lr.employee_id = ?");
+      summaryArgs.push(params.employeeId);
+    }
+    const summaryRows = await env.DB.prepare(
+      `SELECT lr.employee_id, e.name AS employee_name, e.code AS employee_code,
+              lr.type_code, lr.from_date, lr.to_date, lr.days
+       FROM leave_requests lr
+       JOIN employees e ON e.id = lr.employee_id
+       LEFT JOIN departments d ON d.id = e.department_id
+       WHERE ${summaryConditions.join(" AND ")}
+       ORDER BY e.code, lr.from_date`,
+    ).bind(...summaryArgs).all<ApprovedLeaveForSummary>();
+    summary = buildLeaveSummary(summaryRows.results, params.period);
+  }
+
+  return json({ data, summary, summary_period: params.period ?? null });
 }
 
 interface LeaveRequestBody {

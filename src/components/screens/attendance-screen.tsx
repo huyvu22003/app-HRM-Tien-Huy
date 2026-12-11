@@ -42,7 +42,7 @@ const fmtSum = (value: number, moneyValue = false) => {
 };
 
 const LEAVE_TYPE_LABEL: Record<string, string> = {
-  PN: "Phép năm", PB: "Phép bệnh", VR: "Việc riêng", PC: "Phép cưới", PT: "Phép tang", TNLD: "Tai nạn LĐ",
+  PN: "Phép năm", PB: "Phép bệnh", VR: "Việc riêng", TS: "Phép thai sản", PC: "Phép cưới", PT: "Phép tang", TNLD: "Tai nạn LĐ",
 };
 
 export function AttendanceScreen() {

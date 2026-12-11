@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Palmtree, Thermometer, UserRound, Heart, Flower2, Stethoscope, CheckCircle2, Clock, XCircle, Send, Loader2, CalendarDays } from "lucide-react";
+import { Plus, Palmtree, Thermometer, UserRound, Heart, Flower2, Stethoscope, Baby, CheckCircle2, Clock, XCircle, Send, Loader2, CalendarDays } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery } from "@/lib/hooks";
-import { fetchLeaveBalance, fetchLeaveRequests, createLeaveRequest, type ApiLeaveRequest } from "@/lib/api";
+import { fetchLeaveBalance, fetchLeaveRequests, createLeaveRequest, type ApiLeaveRequest, type LeaveSummaryCode } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { DateField } from "@/components/ui/date-field";
@@ -14,11 +14,14 @@ const TYPES: { code: string; label: string; icon: typeof Palmtree; tone: "accent
   { code: "PN", label: "Phép năm", icon: Palmtree, tone: "accent" },
   { code: "PB", label: "Phép bệnh", icon: Thermometer, tone: "danger" },
   { code: "VR", label: "Việc riêng", icon: UserRound, tone: "muted" },
+  { code: "TS", label: "Phép thai sản", icon: Baby, tone: "maternity" },
   { code: "PC", label: "Phép cưới", icon: Heart, tone: "maternity" },
   { code: "PT", label: "Phép tang", icon: Flower2, tone: "muted" },
   { code: "TNLD", label: "Tai nạn LĐ", icon: Stethoscope, tone: "warning" },
 ];
 const TYPE = Object.fromEntries(TYPES.map((t) => [t.code, t]));
+const SUMMARY_TYPES = TYPES.filter((t) => t.code !== "PN");
+const currentPeriod = new Date().toISOString().slice(0, 7);
 
 const isLead = (s: string) => s === "approved_l1" || s === "approved_l2" || s === "approved";
 const isHr = (s: string) => s === "approved_l2" || s === "approved";
@@ -43,8 +46,10 @@ export function MobileLeave({ go }: { go: Go }) {
 
   const { data: bal } = useQuery(empId ? () => fetchLeaveBalance(empId) : null, [empId]);
   const { data: reqData } = useQuery(empId ? () => fetchLeaveRequests({ employeeId: empId }) : null, [empId]);
+  const { data: summaryData } = useQuery(empId ? () => fetchLeaveRequests({ employeeId: empId, period: currentPeriod }) : null, [empId]);
   const requests: ApiLeaveRequest[] = reqData?.data ?? [];
   const b = bal?.data;
+  const summary = summaryData?.summary?.[0];
 
   const filtered = requests.filter((r) => {
     if (filter === "all") return true;
@@ -87,6 +92,19 @@ export function MobileLeave({ go }: { go: Go }) {
                 </div>
               </>
             )}
+          </MCard>
+
+          <MCard className="p-4">
+            <div className="mb-3 text-[13.5px] font-bold">Ngày nghỉ theo loại — tháng {currentPeriod.slice(5, 7)}/{currentPeriod.slice(0, 4)}</div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {SUMMARY_TYPES.map((t) => (
+                <div key={t.code} className="rounded-[10px] bg-[var(--color-page-bg)] p-2.5">
+                  <div className="text-[11.5px] font-semibold text-[var(--color-text-secondary)]">{t.label}</div>
+                  <div className={`${mono} mt-1 text-[17px] font-bold text-[var(--color-text-primary)]`}>{summary?.monthly?.[t.code as LeaveSummaryCode] ?? 0} ngày</div>
+                  <div className="text-[10.5px] text-[var(--color-text-muted)]">Lũy kế năm: {summary?.cumulative?.[t.code as LeaveSummaryCode] ?? 0}</div>
+                </div>
+              ))}
+            </div>
           </MCard>
 
           <div className="flex gap-2 overflow-x-auto pb-0.5">

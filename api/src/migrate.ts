@@ -389,6 +389,56 @@ const STEPS: { id: string; run: (env: Env) => Promise<void> }[] = [
       await env.DB.exec("CREATE TABLE IF NOT EXISTS selfie_test_checkins (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, date TEXT NOT NULL, time_in TEXT, time_out TEXT, lat REAL, lng REAL, accuracy REAL, photo_key TEXT, photo_out_key TEXT, workplace TEXT, face_similarity REAL, face_real REAL, face_live REAL, created_at TEXT DEFAULT (datetime('now')), UNIQUE(user_id, date))");
     },
   },
+  {
+    id: "034_expand_leave_request_types",
+    run: async (env) => {
+      const definition = await env.DB.prepare(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'leave_requests'",
+      ).first<{ sql: string | null }>();
+      const sql = definition?.sql ?? "";
+      if (!sql.includes("CHECK(type_code") || (sql.includes("'PC'") && sql.includes("'PT'") && sql.includes("'TNLD'"))) return;
+
+      await env.DB.prepare("DROP TABLE IF EXISTS leave_requests_new").run();
+      await env.DB.prepare(
+        `CREATE TABLE leave_requests_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          employee_id INTEGER REFERENCES employees(id),
+          type_code TEXT NOT NULL CHECK(type_code IN ('PN','PB','VR','TS','PC','PT','TNLD','NL','KP')),
+          from_date TEXT NOT NULL,
+          to_date TEXT NOT NULL,
+          days REAL NOT NULL,
+          reason TEXT,
+          status TEXT DEFAULT 'pending' CHECK(status IN ('pending','approved_l1','approved_l2','approved','rejected')),
+          current_step INTEGER DEFAULT 1,
+          created_by INTEGER REFERENCES users(id),
+          approved_l1_by INTEGER REFERENCES users(id),
+          approved_l1_at TEXT,
+          approved_l2_by INTEGER REFERENCES users(id),
+          approved_l2_at TEXT,
+          created_at TEXT DEFAULT (datetime('now')),
+          applied INTEGER DEFAULT 0,
+          approved_l3_by INTEGER REFERENCES users(id),
+          approved_l3_at TEXT,
+          rejected_by INTEGER REFERENCES users(id),
+          rejected_at TEXT,
+          rejected_step INTEGER,
+          rejection_reason TEXT
+        )`,
+      ).run();
+      await env.DB.prepare(
+        `INSERT INTO leave_requests_new
+          (id, employee_id, type_code, from_date, to_date, days, reason, status, current_step,
+           created_by, approved_l1_by, approved_l1_at, approved_l2_by, approved_l2_at, created_at,
+           applied, approved_l3_by, approved_l3_at, rejected_by, rejected_at, rejected_step, rejection_reason)
+         SELECT id, employee_id, type_code, from_date, to_date, days, reason, status, current_step,
+                created_by, approved_l1_by, approved_l1_at, approved_l2_by, approved_l2_at, created_at,
+                applied, approved_l3_by, approved_l3_at, rejected_by, rejected_at, rejected_step, rejection_reason
+         FROM leave_requests`,
+      ).run();
+      await env.DB.prepare("DROP TABLE leave_requests").run();
+      await env.DB.prepare("ALTER TABLE leave_requests_new RENAME TO leave_requests").run();
+    },
+  },
 ];
 
 /** Áp các bước migrate còn thiếu (một lần cho mỗi isolate). */

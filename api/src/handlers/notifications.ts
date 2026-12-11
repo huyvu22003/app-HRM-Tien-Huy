@@ -9,7 +9,7 @@ import { LEVEL_ONE_APPROVER_SQL } from "./leave";
  * `unread` = sự kiện trong 2 ngày gần nhất (heuristic, chưa lưu trạng thái đã đọc).
  */
 
-const LEAVE_LABEL: Record<string, string> = { PN: "Phép năm", PB: "Phép bệnh", VR: "Việc riêng", PC: "Phép cưới", PT: "Phép tang", TNLD: "Tai nạn LĐ" };
+const LEAVE_LABEL: Record<string, string> = { PN: "Phép năm", PB: "Phép bệnh", VR: "Việc riêng", TS: "Phép thai sản", PC: "Phép cưới", PT: "Phép tang", TNLD: "Tai nạn LĐ" };
 
 interface Notif {
   id: string;

@@ -19,7 +19,7 @@ import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { type Go, currentPeriod, todayLabel } from "./nav";
 
 const ROLE_LABEL: Record<string, string> = { super: "Ban giám đốc", hr: "Nhân sự", lead: "Tổ trưởng", staff: "Nhân viên" };
-const LEAVE_LABEL: Record<string, string> = { PN: "Phép năm", PB: "Phép bệnh", VR: "Việc riêng", PC: "Phép cưới", PT: "Phép tang", TNLD: "Tai nạn LĐ" };
+const LEAVE_LABEL: Record<string, string> = { PN: "Phép năm", PB: "Phép bệnh", VR: "Việc riêng", TS: "Phép thai sản", PC: "Phép cưới", PT: "Phép tang", TNLD: "Tai nạn LĐ" };
 
 /* ---------------- Duyệt đơn ---------------- */
 export function MobileApprovals({ go }: { go: Go }) {
