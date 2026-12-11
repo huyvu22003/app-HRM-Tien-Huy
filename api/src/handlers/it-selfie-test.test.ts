@@ -25,7 +25,7 @@ function fixture(user: typeof tester | null = tester, hasReference = true) {
         if (sql.includes('FROM selfie_test_checkins')) return rows.get(Number(args[0])) ?? null;
         throw new Error(`Unexpected read: ${sql}`);
       },
-      all: async () => ({ results: sql.includes('selfie_test_checkins') ? [...rows.values()].filter(r => r.user_id === args[0]) : [] }),
+      all: async () => ({ results: sql.includes('selfie_test_checkins') ? [...rows.values()].filter(r => r.user_id === args[0] && (!sql.includes('AND date = ?') || r.date === args[1])) : [] }),
       run: async () => {
         if (sql.startsWith('INSERT INTO selfie_test_checkins')) {
           const id = Number(args[0]);
@@ -135,5 +135,24 @@ describe('isolated IT selfie mode', () => {
     expect(f.rows.has(88)).toBe(true); expect(f.photos.has('it-selfie-test-88/keep.jpg')).toBe(true);
     expect(f.deletedPhotos.every(k => k.startsWith('it-selfie-test-77/'))).toBe(true);
     expect(f.queries.join('\n')).not.toMatch(/DELETE FROM (?:checkins|attendance|employees)/);
+  });
+});
+
+ describe('IT history date filter', () => {
+  it('queries the chosen older day without the recent 100-day limit and keeps owner scope', async () => {
+    const f = fixture();
+    f.rows.set(1, { id: 1, user_id: 77, date: '2024-01-01' });
+    f.rows.set(2, { id: 2, user_id: 77, date: '2026-12-11' });
+    f.rows.set(3, { id: 3, user_id: 99, date: '2024-01-01' });
+    const res = await listItSelfieTests(new Request('https://test/api/attendance/checkin/tests?date=2024-01-01'), f.env, 77);
+    expect(res.status).toBe(200);
+    expect((await res.json() as {data: {id: number}[]}).data.map(r => r.id)).toEqual([1]);
+    expect(f.queries).toContain('SELECT * FROM selfie_test_checkins WHERE user_id = ? AND date = ? ORDER BY id DESC');
+  });
+  it.each(['2026-02-30', 'not-a-day', '2026-13-01'])('rejects invalid date %s', async (date) => {
+    const f = fixture();
+    const res = await listItSelfieTests(new Request(`https://test/api/attendance/checkin/tests?date=${date}`), f.env, 77);
+    expect(res.status).toBe(400);
+    expect(f.queries.some(q => q.includes('FROM selfie_test_checkins'))).toBe(false);
   });
 });

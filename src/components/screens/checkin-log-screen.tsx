@@ -5,11 +5,11 @@ import { Loader2, MapPin, Clock, X, ImageOff, ScanFace, ExternalLink, CheckCircl
 import { fetchCheckins, loadCheckinPhoto, type ApiCheckinRecord } from "@/lib/api";
 import { useQuery } from "@/lib/hooks";
 import { formatDate } from "@/lib/utils";
-import { DateField } from "@/components/ui/date-field";
+import { DateField, vietnamToday } from "@/components/ui/date-field";
 import { useAuth } from '@/lib/auth-context';
 import { MobileCheckIn } from '@/components/mobile/attendance';
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
+const todayISO = () => vietnamToday();
 
 function mapsUrl(lat: number, lng: number) {
   return `https://www.google.com/maps?q=${lat},${lng}`;
@@ -59,7 +59,7 @@ export function CheckinLogScreen() {
         </div>
         <div className="flex items-center gap-2">
           <label className="text-[12.5px] text-[var(--color-text-muted)]">Ngày:</label>
-          <DateField value={date} onChange={setDate} className="h-9 w-40 rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] outline-none focus:border-[var(--color-accent)]" />
+          <DateField value={date} onChange={(day) => { if (day) setDate(day); }} placeholder="Chọn ngày chấm công" className="h-9 w-40 rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] outline-none focus:border-[var(--color-accent)]" />
         </div>
       </div>
 

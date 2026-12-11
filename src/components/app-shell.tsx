@@ -28,6 +28,7 @@ import {
   Menu,
   X,
 } from "lucide-react";
+import { MonthField } from "@/components/ui/month-field";
 import { useAuth } from "@/lib/auth-context";
 import { fetchNotifications } from "@/lib/api";
 import { useQuery } from "@/lib/hooks";
@@ -260,16 +261,10 @@ export function AppShell({
               />
             </div>
 
-            <label className="hidden items-center gap-2 rounded-[8px] border border-[var(--color-border)] px-2.5 py-1 text-[12px] text-[var(--color-text-muted)] lg:flex">
+            <div className="hidden items-center gap-2 rounded-[8px] border border-[var(--color-border)] px-2.5 py-1 text-[12px] text-[var(--color-text-muted)] lg:flex">
               <span>Tháng/Năm</span>
-              <input
-                type="month"
-                value={period}
-                onChange={(e) => onPeriodChange(e.target.value)}
-                className="bg-transparent font-medium text-[var(--color-text-secondary)] outline-none"
-                aria-label="Chọn tháng và năm cần xem"
-              />
-            </label>
+              <MonthField value={period} onChange={onPeriodChange} />
+            </div>
 
             <div className="relative">
               <button

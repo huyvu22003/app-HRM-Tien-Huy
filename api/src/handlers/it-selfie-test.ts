@@ -113,9 +113,13 @@ export async function saveItSelfieTest(request: Request, env: Env, tester: Teste
   return json({ success: true, testMode: true, data: testRecord(row) }, 201);
 }
 
-export async function listItSelfieTests(_request: Request, env: Env, userId: number): Promise<Response> {
+export async function listItSelfieTests(request: Request, env: Env, userId: number): Promise<Response> {
   if (!await getItSelfieTester(env, userId)) return error('Chỉ tài khoản IT của Huy được xem lịch sử thử này.', 403);
-  const rows = await env.DB.prepare('SELECT * FROM selfie_test_checkins WHERE user_id = ? ORDER BY date DESC, id DESC LIMIT 100').bind(userId).all();
+  const date = new URL(request.url).searchParams.get('date');
+  if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date)) return error('Ngày xem lịch sử không hợp lệ.', 400);
+  const rows = date
+    ? await env.DB.prepare('SELECT * FROM selfie_test_checkins WHERE user_id = ? AND date = ? ORDER BY id DESC').bind(userId, date).all()
+    : await env.DB.prepare('SELECT * FROM selfie_test_checkins WHERE user_id = ? ORDER BY date DESC, id DESC LIMIT 100').bind(userId).all();
   return json({ data: rows.results.map(testRecord), testMode: true });
 }
 

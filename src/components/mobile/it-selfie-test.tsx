@@ -6,6 +6,7 @@ import { deleteItSelfieTests, fetchItSelfieTests, loadCheckinPhoto, uploadItSelf
 import { useQuery } from '@/lib/hooks';
 import { MBody, MButton, MCard } from './primitives';
 import type { Go } from './nav';
+import { DateField } from '@/components/ui/date-field';
 import { ReferenceCamera } from './reference-camera';
 
 async function resizeReference(file: File): Promise<string> {
@@ -33,8 +34,11 @@ export function ItSelfieTest({ referencePhotoUrl, refetchToday, go, children }: 
   const [referenceCameraOpen, setReferenceCameraOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [historyDate, setHistoryDate] = useState('');
   const [zoom, setZoom] = useState<string | null>(null);
-  const { data, isLoading, error, refetch } = useQuery(tab === 'history' ? () => fetchItSelfieTests() : null, [tab]);
+  const { data, isLoading, error, refetch } = useQuery(tab === 'history' ? () => fetchItSelfieTests(historyDate || undefined) : null, [tab, historyDate]);
+
+  const historyRows = data?.data.filter(row => !historyDate || row.date === historyDate) ?? [];
 
   async function choose(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -86,10 +90,11 @@ export function ItSelfieTest({ referencePhotoUrl, refetchToday, go, children }: 
       </MCard></MBody>}
       {tab === 'history' && <MBody>
         <div className="mb-3 text-[13px] font-bold">Lịch sử thử của tôi</div>
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-[12px]"><span>Ngày xem:</span><DateField value={historyDate} onChange={setHistoryDate} placeholder="Chọn ngày chấm thử" className="h-9 min-w-40 rounded-lg border border-slate-300 px-3" /><button type="button" onClick={() => setHistoryDate('')} className="rounded-lg border px-3 py-2">Tất cả ngày</button></div>
         {isLoading && <div className="p-4 text-[12px]">Đang tải lịch sử…</div>}
         {error && <div role="alert" className="p-3 text-[12px] text-red-600">{error}</div>}
-        {!isLoading && !error && !data?.data.length && <MCard className="p-5 text-[12px] text-slate-500">Chưa có lượt thử. Sau khi chấm thành công, lịch sử sẽ xuất hiện tại đây.</MCard>}
-        <div className="space-y-3">{data?.data.map(row => <MCard key={row.id} className="space-y-2 p-4">
+        {!isLoading && !error && !historyRows.length && <MCard className="p-5 text-[12px] text-slate-500">{historyDate ? `Không có lượt chấm thử ngày ${historyDate.split('-').reverse().join('/')}. Chọn ngày khác hoặc Tất cả ngày.` : 'Chưa có lượt thử. Sau khi chấm thành công, lịch sử sẽ xuất hiện tại đây.'}</MCard>}
+        <div className="space-y-3">{historyRows.map(row => <MCard key={row.id} className="space-y-2 p-4">
           <div className="flex justify-between text-[13px] font-bold"><span>{row.date.split('-').reverse().join('/')}</span><span className="text-amber-700">Bản thử</span></div>
           <div className="text-[12px]">Vào: {row.time_in || '—'} · Ra: {row.time_out || '—'}</div>
           <div className="text-[12px]">Khớp khuôn mặt: {Math.round((row.face_similarity || 0) * 100)}% · Có vị trí GPS</div>

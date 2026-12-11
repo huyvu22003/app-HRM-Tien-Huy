@@ -611,8 +611,8 @@ export function fetchTodayCheckin() {
   return api.get<{ data: ApiCheckin | null; enabled: boolean; referencePhotoUrl: string | null; testMode?: boolean }>("/attendance/checkin/today");
 }
 
-export function fetchItSelfieTests() {
-  return api.get<{ data: ApiCheckin[]; testMode: boolean }>('/attendance/checkin/tests');
+export function fetchItSelfieTests(date?: string) {
+  return api.get<{ data: ApiCheckin[]; testMode: boolean }>(`/attendance/checkin/tests${date ? `?date=${encodeURIComponent(date)}` : ''}`);
 }
 
 export function uploadItSelfieTestReference(photo: string) {

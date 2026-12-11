@@ -1,0 +1,22 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ItSelfieTest } from './it-selfie-test';
+import { fetchItSelfieTests, type ApiCheckin } from '@/lib/api';
+vi.mock('@/lib/api', () => ({ fetchItSelfieTests: vi.fn(), deleteItSelfieTests: vi.fn(), loadCheckinPhoto: vi.fn(), uploadItSelfieTestReference: vi.fn() }));
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+it('filters test history by day and restores all days without touching attendance', async () => {
+  const row: ApiCheckin = { id: 1, employee_id: 0, date: '2025-05-07', time_in: '08:00', time_out: null, lat: 10, lng: 106, accuracy: 1, photo_key: null, photo_out_key: null, workplace: null };
+  vi.mocked(fetchItSelfieTests).mockImplementation(async date => ({ testMode: true, data: !date || date === row.date ? [row] : [] }));
+  render(<ItSelfieTest referencePhotoUrl={null} refetchToday={vi.fn()} go={vi.fn()}>{() => null}</ItSelfieTest>);
+  fireEvent.click(screen.getByRole('button', { name: 'Lịch sử thử' }));
+  expect(await screen.findByText('07/05/2025')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Chọn ngày chấm thử' }));
+  fireEvent.change(screen.getByLabelText('Năm trong lịch'), { target: { value: '2025' } });
+  fireEvent.change(screen.getByLabelText('Tháng trong lịch'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: '08/05/2025' }));
+  await waitFor(() => expect(fetchItSelfieTests).toHaveBeenLastCalledWith('2025-05-08'));
+  expect(await screen.findByText(/Không có lượt chấm thử ngày 08\/05\/2025/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Tất cả ngày' }));
+  await waitFor(() => expect(fetchItSelfieTests).toHaveBeenLastCalledWith(undefined));
+  expect(await screen.findByText('07/05/2025')).toBeVisible();
+});
