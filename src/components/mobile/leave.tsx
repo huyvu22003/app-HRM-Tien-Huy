@@ -28,7 +28,7 @@ function statusInfo(s: string): { label: string; tone: "success" | "warning" | "
   if (s === "approved") return { label: "Đã duyệt", tone: "success" };
   if (s === "approved_l2") return { label: "Chờ BGĐ", tone: "warning" };
   if (s === "approved_l1") return { label: "Chờ Nhân sự", tone: "warning" };
-  return { label: "Chờ Tổ trưởng", tone: "warning" };
+  return { label: "Chờ Tổ trưởng/Trưởng phòng", tone: "warning" };
 }
 
 type Filter = "all" | "pending" | "approved" | "rejected";
@@ -122,7 +122,7 @@ export function MobileLeave({ go }: { go: Go }) {
                   </div>
                   {r.status !== "rejected" && (
                     <div className="mt-3 flex items-center gap-2 border-t border-[var(--color-border-light)] pt-2.5 text-[11.5px] text-[var(--color-text-muted)]">
-                      <span className={`flex items-center gap-1 font-semibold ${isLead(r.status) ? "text-[var(--color-success)]" : ""}`}>{isLead(r.status) ? <CheckCircle2 size={13} /> : <Clock size={13} className="text-[var(--color-text-lighter)]" />} Tổ trưởng</span>
+                      <span className={`flex items-center gap-1 font-semibold ${isLead(r.status) ? "text-[var(--color-success)]" : ""}`}>{isLead(r.status) ? <CheckCircle2 size={13} /> : <Clock size={13} className="text-[var(--color-text-lighter)]" />} Tổ trưởng/Trưởng phòng</span>
                       <span className="h-px flex-1 bg-[var(--color-border)]" />
                       <span className={`flex items-center gap-1 font-semibold ${isHr(r.status) ? "text-[var(--color-success)]" : ""}`}>{isHr(r.status) ? <CheckCircle2 size={13} /> : <Clock size={13} className="text-[var(--color-text-lighter)]" />} HR</span>
                       <span className="h-px flex-1 bg-[var(--color-border)]" />
@@ -131,7 +131,7 @@ export function MobileLeave({ go }: { go: Go }) {
                   )}
                   {r.status === "rejected" && r.rejection_reason && (
                     <div className="mt-3 rounded-[10px] bg-[var(--color-danger-bg)] p-3 text-[12px] leading-relaxed text-[var(--color-danger)]">
-                      <b>Không duyệt tại cấp {r.rejected_step === 1 ? "Tổ trưởng" : r.rejected_step === 2 ? "Nhân sự" : "Ban giám đốc"}:</b> {r.rejection_reason}
+                      <b>Không duyệt tại cấp {r.rejected_step === 1 ? "Tổ trưởng/Trưởng phòng" : r.rejected_step === 2 ? "Nhân sự" : "Ban giám đốc"}:</b> {r.rejection_reason}
                     </div>
                   )}
                 </MCard>

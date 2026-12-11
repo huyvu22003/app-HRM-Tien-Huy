@@ -252,7 +252,7 @@ export function LeaveScreen({ period }: { period: string }) {
                     <th className="px-4 py-3 font-medium">Từ ngày</th>
                     <th className="px-4 py-3 font-medium">Đến ngày</th>
                     <th className="px-4 py-3 font-medium">Lý do nghỉ</th>
-                    <th className="px-4 py-3 font-medium">Duyệt tổ trưởng</th>
+                    <th className="px-4 py-3 font-medium">Duyệt Tổ trưởng/Trưởng phòng</th>
                     <th className="px-4 py-3 font-medium">Duyệt Nhân sự</th>
                     <th className="px-4 py-3 font-medium">Duyệt BGĐ</th>
                     <th className="px-4 py-3 font-medium">Trạng thái</th>
