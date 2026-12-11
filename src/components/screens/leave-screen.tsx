@@ -1,9 +1,10 @@
 "use client";
 
 import { LeaveMonthStats } from "@/components/leave/leave-month-stats";
+import { MaternityLeaveInfo, TsKindPicker, maternityLeaveError } from "@/components/leave/maternity-leave";
 import { useState } from "react";
 import { Plus, X, CheckCircle2, Clock, XCircle, Loader2 } from "lucide-react";
-import { fetchLeaveRequests, createLeaveRequest, fetchLeaveBalance, updateLeaveRequest, type ApiLeaveRequest, type LeaveSummaryCode } from "@/lib/api";
+import { fetchLeaveRequests, createLeaveRequest, fetchLeaveBalance, updateLeaveRequest, type ApiLeaveRequest, type LeaveSummaryCode, type TsKind } from "@/lib/api";
 import { useQuery } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth-context";
 import { cn, formatDate } from "@/lib/utils";
@@ -120,6 +121,7 @@ export function LeaveScreen({ period }: { period: string }) {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [leaveType, setLeaveType] = useState<string>("PN");
+  const [tsKind, setTsKind] = useState<TsKind | null>(null);
   const [days, setDays] = useState(1);
   const [fromDate, setFromDate] = useState<string>(todayISO());
   const [toDate, setToDate] = useState<string>(todayISO());
@@ -149,6 +151,7 @@ export function LeaveScreen({ period }: { period: string }) {
 
   function openCreate() {
     setLeaveType("PN");
+    setTsKind(null);
     setDays(1);
     setFromDate(todayISO());
     setToDate(todayISO());
@@ -164,6 +167,8 @@ export function LeaveScreen({ period }: { period: string }) {
     if (!toDate) { setErr("Chọn ngày kết thúc nghỉ."); return; }
     if (toDate < fromDate) { setErr("Đến ngày không được trước Từ ngày."); return; }
     if (!days || days < 1) { setErr("Số ngày nghỉ phải ≥ 1."); return; }
+    const maternityErr = maternityLeaveError(leaveType, tsKind, days);
+    if (maternityErr) { setErr(maternityErr); return; }
     setSubmitting(true);
     try {
       await createLeaveRequest({
@@ -173,6 +178,7 @@ export function LeaveScreen({ period }: { period: string }) {
         toDate,
         days,
         reason: reason.trim() || undefined,
+        tsKind: leaveType === "TS" && tsKind ? tsKind : undefined,
       });
       setModalOpen(false);
       refetch();
@@ -312,7 +318,7 @@ export function LeaveScreen({ period }: { period: string }) {
                       const display = getStatusDisplay(r.status);
                       return (
                         <tr key={r.id} className="border-t border-[var(--color-border-light)]">
-                          <td className="px-4 py-2.5 font-medium text-[var(--color-text-primary)]">{r.employee_name}<LeaveMonthStats stats={r.month_stats} /></td>
+                          <td className="px-4 py-2.5 font-medium text-[var(--color-text-primary)]">{r.employee_name}<LeaveMonthStats stats={r.month_stats} /><MaternityLeaveInfo tsKind={r.ts_kind} info={r.maternity_info} /></td>
                           <td className="px-4 py-2.5 text-[var(--color-text-muted)]">{TYPE_LABEL[r.type_code] ?? r.type_code}</td>
                           <td className="px-4 py-2.5 font-[family-name:var(--font-mono)]">{r.days}</td>
                           <td className="px-4 py-2.5 font-[family-name:var(--font-mono)] text-[var(--color-text-muted)]">{formatDate(r.from_date)}</td>
@@ -390,6 +396,8 @@ export function LeaveScreen({ period }: { period: string }) {
                 </button>
               ))}
             </div>
+
+            {leaveType === "TS" && <TsKindPicker value={tsKind} onChange={setTsKind} />}
 
             <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>

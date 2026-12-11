@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { Plus, X, HeartHandshake, Loader2, Calendar, FileCheck2, FileWarning, ChevronDown, Stethoscope, Upload, Eye } from "lucide-react";
+import { Plus, X, HeartHandshake, Loader2, Calendar, FileCheck2, FileWarning, ChevronDown, Stethoscope, Upload, Eye, Link2 } from "lucide-react";
 import {
   fetchMaternity, createMaternity, updateMaternity, saveMaternityCheckups,
   uploadCheckupDoc, openCheckupDoc,
-  fetchAllEmployees, type ApiMaternity, type ApiPrenatalCheckup,
+  fetchAllEmployees, type ApiMaternity, type ApiMaternityRelatedLeave, type ApiPrenatalCheckup,
 } from "@/lib/api";
+import { TS_KIND_LABEL } from "@/components/leave/maternity-leave";
 import { useQuery } from "@/lib/hooks";
 import { DateField } from "@/components/ui/date-field";
 import { cn, formatDate } from "@/lib/utils";
@@ -25,6 +26,9 @@ type CheckRow = {
   docKey: string;
   docName: string;
   note: string;
+  /** Ghi tự động từ đơn nghỉ: ngày/số ngày theo đơn, không sửa ở đây. */
+  leaveId: number | null;
+  days: number;
 };
 
 function toRows(checkups: ApiPrenatalCheckup[]): CheckRow[] {
@@ -38,6 +42,8 @@ function toRows(checkups: ApiPrenatalCheckup[]): CheckRow[] {
       docKey: c?.doc_key ?? "",
       docName: c?.doc_name ?? "",
       note: c?.note ?? "",
+      leaveId: c?.leave_request_id ?? null,
+      days: Number(c?.days ?? (c?.special ? 2 : 1)),
     };
   });
 }
@@ -73,7 +79,7 @@ export function MaternityPanel() {
       ) : (
         <div className="flex flex-col gap-3">
           {records.map((r) => (
-            <MaternityCard key={r.id} record={r} expanded={expanded === r.id} onToggle={() => setExpanded(expanded === r.id ? null : r.id)} onSaved={refetch} />
+            <MaternityCard key={`${r.id}:${r.checkups.map((c) => `${c.seq}-${c.leave_request_id ?? ""}-${c.checkup_date ?? ""}`).join(",")}`} record={r} expanded={expanded === r.id} onToggle={() => setExpanded(expanded === r.id ? null : r.id)} onSaved={refetch} />
           ))}
         </div>
       )}
@@ -91,7 +97,9 @@ function MaternityCard({ record, expanded, onToggle, onSaved }: { record: ApiMat
   const [saving, setSaving] = useState(false);
 
   const done = rows.filter((r) => r.date).length;
-  const totalDays = rows.reduce((s, r) => s + (r.date ? (r.special ? 2 : 1) : 0), 0);
+  const rowDays = (r: CheckRow) => (r.leaveId ? r.days : r.special ? 2 : 1);
+  const totalDays = rows.reduce((s, r) => s + (r.date ? rowDays(r) : 0), 0);
+  const related = record.related_leaves ?? [];
   const docsMissing = rows.filter((r) => r.date && !r.docKey).length;
 
   const setRow = (seq: number, patch: Partial<CheckRow>) =>
@@ -165,11 +173,20 @@ function MaternityCard({ record, expanded, onToggle, onSaved }: { record: ApiMat
                 {rows.map((r) => (
                   <tr key={r.seq} className="border-t border-[var(--color-border-light)]">
                     <td className="py-1.5 pr-2 font-[family-name:var(--font-mono)] text-[var(--color-text-muted)]">{r.seq}</td>
-                    <td className="py-1.5 pr-2"><DateField value={r.date} onChange={(iso) => setRow(r.seq, { date: iso })} className="fld !h-8" /></td>
                     <td className="py-1.5 pr-2">
-                      <button onClick={() => setRow(r.seq, { special: !r.special })} disabled={!r.date} className={cn("rounded-[6px] border px-2 py-1 text-[11px] font-medium disabled:opacity-40", r.special ? "border-[var(--color-warning)] bg-[var(--color-warning-bg)] text-[var(--color-warning)]" : "border-[var(--color-border)] text-[var(--color-text-muted)]")}>{r.special ? "Đặc biệt" : "Bình thường"}</button>
+                      {r.leaveId ? (
+                        <div className="flex h-8 items-center gap-1.5 px-1 text-[12px]" title="Ghi tự động từ đơn nghỉ đã duyệt — ngày lấy theo đơn">
+                          <span className="font-[family-name:var(--font-mono)]">{formatDate(r.date)}</span>
+                          <span className="flex items-center gap-0.5 rounded-[6px] bg-[var(--color-maternity-bg)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--color-maternity)]"><Link2 size={10} /> Từ đơn #{r.leaveId}</span>
+                        </div>
+                      ) : (
+                        <DateField value={r.date} onChange={(iso) => setRow(r.seq, { date: iso })} className="fld !h-8" />
+                      )}
                     </td>
-                    <td className="py-1.5 pr-2 font-[family-name:var(--font-mono)]">{r.date ? (r.special ? 2 : 1) : "—"}</td>
+                    <td className="py-1.5 pr-2">
+                      <button onClick={() => setRow(r.seq, { special: !r.special })} disabled={!r.date || !!r.leaveId} className={cn("rounded-[6px] border px-2 py-1 text-[11px] font-medium disabled:opacity-40", r.special ? "border-[var(--color-warning)] bg-[var(--color-warning-bg)] text-[var(--color-warning)]" : "border-[var(--color-border)] text-[var(--color-text-muted)]")}>{r.special ? "Đặc biệt" : "Bình thường"}</button>
+                    </td>
+                    <td className="py-1.5 pr-2 font-[family-name:var(--font-mono)]">{r.date ? rowDays(r) : "—"}</td>
                     <td className="py-1.5 pr-2">
                       <DocCell row={r} onChange={(patch) => setRow(r.seq, patch)} />
                     </td>
@@ -179,6 +196,13 @@ function MaternityCard({ record, expanded, onToggle, onSaved }: { record: ApiMat
               </tbody>
             </table>
           </div>
+          {rows.some((r) => r.leaveId) && (
+            <div className="mt-1.5 text-[11px] text-[var(--color-text-muted)]">
+              Lần khám “Từ đơn #…” được ghi tự động khi đơn nghỉ khám thai được duyệt xong và đã tính công qua đơn — chỉ cần bổ sung giấy BHXH / ghi chú.
+            </div>
+          )}
+
+          <RelatedLeaves leaves={related} />
 
           <div className="mt-4 flex justify-end">
             <button onClick={save} disabled={saving} className="flex items-center gap-1.5 rounded-[8px] bg-[var(--color-maternity)] px-4 py-1.5 text-[12.5px] font-medium text-white disabled:opacity-60">
@@ -254,6 +278,48 @@ function DocCell({ row, onChange }: { row: CheckRow; onChange: (patch: Partial<C
         </button>
       )}
       {err && <span className="text-[10px] text-[var(--color-danger)]">{err}</span>}
+    </div>
+  );
+}
+
+const LEAVE_STATUS: Record<string, string> = {
+  pending: "Chờ Tổ trưởng", approved_l1: "Chờ Nhân sự", approved_l2: "Chờ BGĐ", approved: "Đã duyệt",
+};
+
+/** Các đơn nghỉ thai sản của nhân viên; chỉ "Khám thai định kỳ" tính vào 5 lần khám. */
+function RelatedLeaves({ leaves }: { leaves: ApiMaternityRelatedLeave[] }) {
+  if (!leaves.length) return null;
+  return (
+    <div className="mt-4">
+      <div className="mb-2 text-[12px] font-semibold text-[var(--color-text-secondary)]">Đơn nghỉ thai sản ({leaves.length})</div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] text-[12px]">
+          <thead>
+            <tr className="text-left text-[10.5px] uppercase tracking-wide text-[var(--color-text-lighter)]">
+              <th className="py-1.5 pr-2 font-medium">Đơn</th>
+              <th className="py-1.5 pr-2 font-medium">Lý do</th>
+              <th className="py-1.5 pr-2 font-medium">Ngày nghỉ</th>
+              <th className="py-1.5 pr-2 font-medium">Số ngày</th>
+              <th className="py-1.5 pr-2 font-medium">Trạng thái</th>
+              <th className="py-1.5 font-medium">Hồ sơ khám</th>
+            </tr>
+          </thead>
+          <tbody>
+            {leaves.map((l) => (
+              <tr key={l.id} className="border-t border-[var(--color-border-light)]">
+                <td className="py-1.5 pr-2 font-[family-name:var(--font-mono)] text-[var(--color-text-muted)]">#{l.id}</td>
+                <td className="py-1.5 pr-2">{l.ts_kind ? TS_KIND_LABEL[l.ts_kind] : <span className="text-[var(--color-text-lighter)]">Chưa ghi lý do</span>}{l.reason && <span className="text-[var(--color-text-muted)]"> · {l.reason}</span>}</td>
+                <td className="py-1.5 pr-2 font-[family-name:var(--font-mono)]">{formatDate(l.from_date)}{l.to_date !== l.from_date && ` → ${formatDate(l.to_date)}`}</td>
+                <td className="py-1.5 pr-2 font-[family-name:var(--font-mono)]">{l.days}</td>
+                <td className="py-1.5 pr-2">{LEAVE_STATUS[l.status] ?? l.status}</td>
+                <td className="py-1.5 text-[var(--color-text-muted)]">
+                  {l.ts_kind !== "checkup" ? "Không tính vào 5 lần" : l.linked_seq ? `Lần ${l.linked_seq}` : l.status === "approved" ? <span className="text-[var(--color-warning)]">Chưa ghi (hồ sơ đủ 5 lần)</span> : "Ghi khi duyệt xong"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

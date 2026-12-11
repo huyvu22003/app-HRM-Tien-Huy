@@ -1,11 +1,12 @@
 "use client";
 
 import { LeaveMonthStats } from "@/components/leave/leave-month-stats";
+import { MaternityLeaveInfo } from "@/components/leave/maternity-leave";
 import { useState } from "react";
 import {
   Check, X, Loader2, TrendingUp, TrendingDown, Download, Send, Award, Bell,
   CalendarClock, CheckCircle2, XCircle, Target, LogOut, ChevronRight, FileText,
-  User as UserIcon, Shield, Phone, Building2,
+  User as UserIcon, Shield, Phone, Building2, Baby,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery } from "@/lib/hooks";
@@ -56,7 +57,7 @@ export function MobileApprovals({ go }: { go: Go }) {
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[14px] font-bold">{r.employee_name}</div>
                   <div className="truncate text-[11.5px] text-[var(--color-text-muted)]">Mã {r.employee_code}</div>
-                  <LeaveMonthStats stats={r.month_stats} />
+                  <LeaveMonthStats stats={r.month_stats} /><MaternityLeaveInfo tsKind={r.ts_kind} info={r.maternity_info} />
                 </div>
                 <MBadge tone="accent">{LEAVE_LABEL[r.type_code] ?? r.type_code}</MBadge>
               </div>
@@ -297,7 +298,7 @@ export function MobileKpi() {
 /* ---------------- Thông báo ---------------- */
 const NOTIF_BG: Record<string, string> = { warning: "var(--color-warning-bg)", danger: "var(--color-danger-bg)", accent: "#e8f0fb", success: "var(--color-success-bg)" };
 const NOTIF_FG: Record<string, string> = { warning: "var(--color-warning)", danger: "var(--color-danger)", accent: "var(--color-accent)", success: "var(--color-success)" };
-const NOTIF_ICON = { leave_pending: CalendarClock, leave_approved: CheckCircle2, leave_rejected: XCircle, report: FileText };
+const NOTIF_ICON = { leave_pending: CalendarClock, leave_approved: CheckCircle2, leave_rejected: XCircle, report: FileText, maternity_checkup: Baby };
 
 function groupNotifs(items: ApiNotification[]) {
   const dayMs = 24 * 3600 * 1000;

@@ -216,6 +216,12 @@ net        = gross − deduct
 ### 4.3 Thai sản
 `số tháng nghỉ = 6 + (số con − 1)`; `ngày trở lại = ngày bắt đầu + số tháng` (ngày kết thúc = trở lại − 1 ngày). Lương công ty = 0 trong kỳ (BHXH chi trả); không trừ phép năm; đánh dấu **TS** trên bảng công.
 
+**Đơn nghỉ thai sản (TS)** bắt buộc chọn lý do:
+- **Khám thai định kỳ** (`ts_kind = checkup`): 1 ngày/lần (2 ngày nếu thai bệnh lý / ở xa). Duyệt xong cấp cuối → tự ghi vào lần khám trống tiếp theo (tối đa 5) của hồ sơ thai kỳ đang theo dõi, ghi chú “Từ đơn nghỉ #…”, gắn `leave_request_id`; ngày/số ngày khoá theo đơn, HR chỉ bổ sung giấy BHXH/ghi chú. Chưa có hồ sơ → đơn vẫn duyệt, HR nhận thông báo; tạo hồ sơ xong sẽ tự ghi bù.
+- **Bệnh lý thai / y tế khác** (`medical`) và **Nghỉ sinh** (`birth`): hiện trong mục “Đơn nghỉ thai sản” của hồ sơ, không tính vào 5 lần khám.
+- **Không cộng công hai lần:** đơn đã duyệt tự cộng PTS; lần khám gắn đơn, hoặc lần khám nhập tay trùng ngày với đơn TS đã duyệt, không được gợi ý / áp PTS lại.
+- Người duyệt thấy dòng “Khám thai định kỳ · sẽ là lần khám x/5” (chỉ số lần, không chi tiết y tế).
+
 ### 4.4 Xếp loại KPI
 Tổng = BC+NS+CL+ĐG (max 100). ≥93 Xuất sắc · ≥90 Tốt · ≥83 Khá · ≥70 Đạt · <70 Cần cải thiện.
 

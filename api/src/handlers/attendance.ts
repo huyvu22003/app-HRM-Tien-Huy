@@ -292,6 +292,16 @@ export async function applyLeaveToAttendance(request: Request, env: Env): Promis
 }
 
 /**
+ * Lần khám thai đã được tính công qua ĐƠN NGHỈ thai sản thì không gợi ý/áp lại:
+ * lần khám ghi từ đơn (leave_request_id) hoặc trùng ngày với một đơn TS đã duyệt
+ * của cùng nhân viên — tránh cộng PTS hai lần.
+ */
+const CHECKUP_COVERED_BY_LEAVE_SQL = `(c.leave_request_id IS NOT NULL OR EXISTS (
+  SELECT 1 FROM leave_requests lr
+  WHERE lr.employee_id = m.employee_id AND lr.type_code = 'TS' AND lr.status = 'approved'
+    AND lr.from_date <= c.checkup_date AND lr.to_date >= c.checkup_date))`;
+
+/**
  * GET /api/attendance/checkup-suggestions?period=YYYY-MM
  * Các lần khám thai đã ghi trong kỳ nhưng CHƯA áp vào cột PTS (thai sản) của
  * bảng chấm công — để HR xác nhận. Chỉ HR/super (gác ở index.ts).
@@ -311,6 +321,7 @@ export async function listCheckupSuggestions(request: Request, env: Env): Promis
      LEFT JOIN attendance a ON a.employee_id = m.employee_id AND a.period = ?
      WHERE c.checkup_date IS NOT NULL AND c.checkup_date != ''
        AND COALESCE(c.applied, 0) = 0
+       AND NOT ${CHECKUP_COVERED_BY_LEAVE_SQL}
        AND strftime('%Y-%m', c.checkup_date) = ?
      ORDER BY e.code, c.seq`,
   )
@@ -330,15 +341,19 @@ export async function applyCheckupToAttendance(request: Request, env: Env): Prom
   if (!body.checkupId) return error("Thiếu checkupId", 400);
 
   const c = await env.DB.prepare(
-    `SELECT c.id, c.days, c.checkup_date, c.applied, m.employee_id
+    `SELECT c.id, c.days, c.checkup_date, c.applied, m.employee_id,
+            ${CHECKUP_COVERED_BY_LEAVE_SQL} AS covered_by_leave
      FROM prenatal_checkups c JOIN maternity_leaves m ON m.id = c.maternity_id
      WHERE c.id = ?`,
   )
     .bind(body.checkupId)
-    .first<{ id: number; days: number; checkup_date: string | null; applied: number | null; employee_id: number }>();
+    .first<{ id: number; days: number; checkup_date: string | null; applied: number | null; employee_id: number; covered_by_leave: number }>();
   if (!c) return error("Không tìm thấy lần khám", 404);
   if (!c.checkup_date) return error("Lần khám chưa có ngày", 400);
   if (c.applied) return json({ success: true, alreadyApplied: true });
+  if (Number(c.covered_by_leave) === 1) {
+    return error("Lần khám này đã được tính công qua đơn nghỉ thai sản đã duyệt — không cộng PTS lần nữa.", 409);
+  }
 
   const period = c.checkup_date.slice(0, 7);
   const row = await env.DB.prepare(

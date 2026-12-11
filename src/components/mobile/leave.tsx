@@ -4,10 +4,11 @@ import { useState } from "react";
 import { Plus, Palmtree, Thermometer, UserRound, Heart, Flower2, Stethoscope, Baby, CheckCircle2, Clock, XCircle, Send, Loader2, CalendarDays } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery } from "@/lib/hooks";
-import { fetchLeaveBalance, fetchLeaveRequests, createLeaveRequest, type ApiLeaveRequest, type LeaveSummaryCode } from "@/lib/api";
+import { fetchLeaveBalance, fetchLeaveRequests, createLeaveRequest, type ApiLeaveRequest, type LeaveSummaryCode, type TsKind } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { DateField } from "@/components/ui/date-field";
+import { MaternityLeaveInfo, TsKindPicker, maternityLeaveError } from "@/components/leave/maternity-leave";
 import { type Go } from "./nav";
 
 const TYPES: { code: string; label: string; icon: typeof Palmtree; tone: "accent" | "danger" | "muted" | "maternity" | "warning" }[] = [
@@ -131,6 +132,7 @@ export function MobileLeave({ go }: { go: Go }) {
                       <div>
                         <div className="text-[13.5px] font-bold">{t.label}</div>
                         <div className={`${mono} text-[11.5px] text-[var(--color-text-muted)]`}>{formatDate(r.from_date)}{r.to_date && r.to_date !== r.from_date ? ` → ${formatDate(r.to_date)}` : ""} · {r.days} ngày</div>
+                        <MaternityLeaveInfo tsKind={r.ts_kind} info={r.maternity_info} />
                       </div>
                     </div>
                     <MBadge tone={st.tone}>
@@ -174,6 +176,7 @@ function periodOf(iso: string) { const d = new Date(iso); return `${String(d.get
 export function MobileCreateLeave({ go }: { go: Go }) {
   const { user } = useAuth();
   const [type, setType] = useState("PN");
+  const [tsKind, setTsKind] = useState<TsKind | null>(null);
   const [from, setFrom] = useState(todayISO());
   const [to, setTo] = useState(todayISO());
   const days = inclusiveDays(from, to);
@@ -189,9 +192,11 @@ export function MobileCreateLeave({ go }: { go: Go }) {
     if (!to) { setErr("Chọn ngày kết thúc nghỉ."); return; }
     if (to < from) { setErr("Đến ngày phải bằng hoặc sau Từ ngày."); return; }
     if (!days || days < 1) { setErr("Số ngày nghỉ phải ≥ 1."); return; }
+    const maternityErr = maternityLeaveError(type, tsKind, days);
+    if (maternityErr) { setErr(maternityErr); return; }
     setSaving(true);
     try {
-      await createLeaveRequest({ employeeId: user.employeeId, typeCode: type, fromDate: from, toDate: to, days, reason: reason.trim() || undefined });
+      await createLeaveRequest({ employeeId: user.employeeId, typeCode: type, fromDate: from, toDate: to, days, reason: reason.trim() || undefined, tsKind: type === "TS" && tsKind ? tsKind : undefined });
       setSubmitted(true);
       setSaving(false);
     } catch (e) {
@@ -231,6 +236,7 @@ export function MobileCreateLeave({ go }: { go: Go }) {
               ))}
             </div>
           </div>
+          {type === "TS" && <TsKindPicker value={tsKind} onChange={setTsKind} className="" />}
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_76px] gap-2.5">
             <div className="min-w-0">
               <div className="mb-2 text-[12.5px] font-bold text-[var(--color-text-secondary)]">Từ ngày</div>
