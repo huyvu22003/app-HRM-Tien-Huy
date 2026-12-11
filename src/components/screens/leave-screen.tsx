@@ -1,5 +1,6 @@
 "use client";
 
+import { LeaveMonthStats } from "@/components/leave/leave-month-stats";
 import { useState } from "react";
 import { Plus, X, CheckCircle2, Clock, XCircle, Loader2 } from "lucide-react";
 import { fetchLeaveRequests, createLeaveRequest, fetchLeaveBalance, updateLeaveRequest, type ApiLeaveRequest, type LeaveSummaryCode } from "@/lib/api";
@@ -311,7 +312,7 @@ export function LeaveScreen({ period }: { period: string }) {
                       const display = getStatusDisplay(r.status);
                       return (
                         <tr key={r.id} className="border-t border-[var(--color-border-light)]">
-                          <td className="px-4 py-2.5 font-medium text-[var(--color-text-primary)]">{r.employee_name}</td>
+                          <td className="px-4 py-2.5 font-medium text-[var(--color-text-primary)]">{r.employee_name}<LeaveMonthStats stats={r.month_stats} /></td>
                           <td className="px-4 py-2.5 text-[var(--color-text-muted)]">{TYPE_LABEL[r.type_code] ?? r.type_code}</td>
                           <td className="px-4 py-2.5 font-[family-name:var(--font-mono)]">{r.days}</td>
                           <td className="px-4 py-2.5 font-[family-name:var(--font-mono)] text-[var(--color-text-muted)]">{formatDate(r.from_date)}</td>

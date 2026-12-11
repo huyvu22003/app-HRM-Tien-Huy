@@ -11,10 +11,29 @@ describe('continuous face verification', () => {
     expect(s.update(face, 300).verified).toBe(true);
   });
   it.each([
-    { present: false }, { similarity: .54 }, { real: .59 }, { live: .59 },
-  ])('never reports verified on a frame that fails: %j', (change) => {
+    { present: false }, { similarity: .54 },
+  ])('never reports verified on a frame without a matched face: %j', (change) => {
     const s = new FaceSession(); expect(pass(s).verified).toBe(true);
     expect(s.update({ ...face, ...change }, 500).verified).toBe(false);
+  });
+  it('judges anti-spoof/liveness on the recent median: one noisy frame is tolerated', () => {
+    const s = new FaceSession(); expect(pass(s).verified).toBe(true);
+    expect(s.update({ ...face, real: .59 }, 500).verified).toBe(true);
+    expect(s.update({ ...face, live: .4 }, 600).verified).toBe(true);
+  });
+  it('fails once anti-spoof/liveness stay low (e.g. a photo held up)', () => {
+    const s = new FaceSession();
+    const photo = { ...face, real: .3 };
+    let t = 0;
+    for (; t < 3000; t += 100) {
+      s.update(photo, t); s.update({ ...photo, blinking: true }, t + 50);
+    }
+    expect(s.update(photo, t).verified).toBe(false);
+  });
+  it('stops verifying when anti-spoof drops for most recent frames', () => {
+    const s = new FaceSession(); pass(s);
+    s.update({ ...face, real: .2 }, 500); s.update({ ...face, real: .2 }, 600);
+    expect(s.update({ ...face, real: .2 }, 700).verified).toBe(false);
   });
   it('keeps progress through a brief bad patch (phone moving, blur)', () => {
     const s = new FaceSession(); expect(pass(s).verified).toBe(true);
@@ -33,6 +52,22 @@ describe('continuous face verification', () => {
     const s = new FaceSession(); pass(s);
     s.update({ ...face, present: false }, 400 + GRACE_MS + 1);
     expect(s.update(face, 400 + GRACE_MS + 100).verified).toBe(false);
+  });
+  it('counts a blink whose closed-eye frame dips below the match/anti-spoof thresholds', () => {
+    const s = new FaceSession(); s.update(face, 0);
+    s.update({ ...face, similarity: .45, real: .4, blinking: true, eyesOpen: false }, 150);
+    expect(s.update(face, 300).verified).toBe(true);
+  });
+  it('counts a head turn even though the turned face matches less well', () => {
+    const s = new FaceSession('turn');
+    s.update({ ...face, facing: 'center' }, 0);
+    s.update({ ...face, facing: 'side', similarity: .4 }, 200);
+    expect(s.update({ ...face, facing: 'center' }, 400).verified).toBe(true);
+  });
+  it('does not count an action long after the last good frame', () => {
+    const s = new FaceSession(); s.update(face, 0);
+    s.update({ ...face, similarity: .45, blinking: true }, GRACE_MS + 100);
+    expect(s.update(face, GRACE_MS + 200).verified).toBe(false);
   });
   it('does not count a blink made by an unmatched face', () => {
     const s = new FaceSession(); s.update(face, 0);

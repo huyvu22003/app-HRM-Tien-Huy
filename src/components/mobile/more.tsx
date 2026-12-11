@@ -1,5 +1,6 @@
 "use client";
 
+import { LeaveMonthStats } from "@/components/leave/leave-month-stats";
 import { useState } from "react";
 import {
   Check, X, Loader2, TrendingUp, TrendingDown, Download, Send, Award, Bell,
@@ -55,6 +56,7 @@ export function MobileApprovals({ go }: { go: Go }) {
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[14px] font-bold">{r.employee_name}</div>
                   <div className="truncate text-[11.5px] text-[var(--color-text-muted)]">Mã {r.employee_code}</div>
+                  <LeaveMonthStats stats={r.month_stats} />
                 </div>
                 <MBadge tone="accent">{LEAVE_LABEL[r.type_code] ?? r.type_code}</MBadge>
               </div>

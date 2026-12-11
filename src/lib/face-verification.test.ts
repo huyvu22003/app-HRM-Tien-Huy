@@ -18,10 +18,11 @@ beforeEach(() => {
 describe('fresh snapshot inference', () => {
   it('forces all face models to run for the snapshot even after a passing video result', async () => {
     const { analyzeLiveFace } = await import('./face-verification');
-    const original = mock.engine.config;
     await analyzeLiveFace(document.createElement('video'), [1, 2]);
+    const original = mock.engine.config;
     mock.engine.detect.mockImplementationOnce(async (_input, config) => {
       expect(config.cacheSensitivity).toBe(0);
+      expect(config.filter).toEqual({ width: 0 }); // full resolution for the snapshot
       for (const model of ['detector', 'description', 'antispoof', 'liveness']) {
         expect(config.face[model]).toMatchObject({ skipFrames: 0, skipTime: 0 });
       }
@@ -32,7 +33,8 @@ describe('fresh snapshot inference', () => {
     expect((await analyzeLiveFace(document.createElement('canvas'), [1, 2], true)).face).toBeNull();
     expect(mock.engine.config).toBe(original);
     await analyzeLiveFace(document.createElement('video'), [1, 2]);
-    expect(mock.engine.detect.mock.calls[2]).toHaveLength(1);
+    // Live frames only downscale for speed; they never disable caching/skips.
+    expect(mock.engine.detect.mock.calls[2][1]).toEqual({ filter: { width: 640 } });
   });
   it('restores live configuration after a failed snapshot and does not poison the queue', async () => {
     const { analyzeLiveFace } = await import('./face-verification');

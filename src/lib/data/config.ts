@@ -248,7 +248,6 @@ export const LEAVE_TYPES = [
   { code: "PC", label: "Phép cưới", color: "#b0508f" },
   { code: "PT", label: "Phép tang", color: "#6b7280" },
   { code: "TNLD", label: "Tai nạn lao động", color: "#c1852a" },
-  { code: "TS", label: "Thai sản", color: "#b0508f" },
   { code: "NL", label: "Nghỉ lễ", color: "#2f8f5b" },
   { code: "KP", label: "Không phép", color: "#5c6a7a" },
 ];

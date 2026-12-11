@@ -63,6 +63,84 @@ export function buildLeaveSummary(rows: ApprovedLeaveForSummary[], period: strin
   return [...byEmployee.values()].sort((a, b) => a.employee_code.localeCompare(b.employee_code, "vi", { numeric: true }));
 }
 
+const PENDING_STATUSES = ["pending", "approved_l1", "approved_l2"];
+
+export interface LeaveForMonthStats {
+  id: number;
+  employee_id: number;
+  type_code: string;
+  from_date: string;
+  to_date: string;
+  days: number;
+  status: string;
+}
+
+export interface LeaveMonthStats {
+  /** Kỳ YYYY-MM của ngày bắt đầu đơn. */
+  period: string;
+  /** Ngày nghỉ đã duyệt xong trong tháng (mọi loại, phân bổ theo ngày). */
+  approved_total: number;
+  approved_by_type: Record<string, number>;
+  /** Ngày của các đơn KHÁC đang chờ duyệt trong cùng tháng. */
+  pending_other: number;
+  /** Phép năm đã duyệt xong từ đầu năm tới hết tháng đó. */
+  year_pn_used: number;
+}
+
+function monthBounds(period: string): { start: string; end: string } {
+  const [year, month] = period.split("-").map(Number);
+  return { start: `${period}-01`, end: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) };
+}
+
+/** Số ngày của đơn rơi vào khoảng [rangeFrom, rangeTo], chia theo tỷ lệ ngày lịch. */
+function daysWithin(row: { from_date: string; to_date: string; days: number }, rangeFrom: string, rangeTo: string): number {
+  const total = overlapDays(row.from_date, row.to_date, row.from_date, row.to_date);
+  if (!total) return 0;
+  return (overlapDays(row.from_date, row.to_date, rangeFrom, rangeTo) * Number(row.days || 0)) / total;
+}
+
+/**
+ * Cho từng đơn: nhân viên đó trong tháng của đơn đã nghỉ bao nhiêu ngày (đã
+ * duyệt), theo loại, và còn bao nhiêu ngày ở các đơn khác đang chờ duyệt.
+ * Giúp người duyệt nhìn nhanh ngay trên đơn.
+ */
+export function buildLeaveMonthStats(
+  targets: Array<Pick<LeaveForMonthStats, "id" | "employee_id" | "from_date">>,
+  pool: LeaveForMonthStats[],
+): Map<number, LeaveMonthStats> {
+  const round = (n: number) => +n.toFixed(2);
+  const byEmployee = new Map<number, LeaveForMonthStats[]>();
+  for (const row of pool) {
+    const list = byEmployee.get(row.employee_id) ?? [];
+    list.push(row);
+    byEmployee.set(row.employee_id, list);
+  }
+  const out = new Map<number, LeaveMonthStats>();
+  for (const target of targets) {
+    const period = target.from_date.slice(0, 7);
+    const { start, end } = monthBounds(period);
+    const yearStart = `${period.slice(0, 4)}-01-01`;
+    const stats: LeaveMonthStats = { period, approved_total: 0, approved_by_type: {}, pending_other: 0, year_pn_used: 0 };
+    for (const row of byEmployee.get(target.employee_id) ?? []) {
+      if (row.status === "approved") {
+        const inMonth = daysWithin(row, start, end);
+        if (inMonth > 0) {
+          stats.approved_total += inMonth;
+          stats.approved_by_type[row.type_code] = round((stats.approved_by_type[row.type_code] ?? 0) + inMonth);
+        }
+        if (row.type_code === "PN") stats.year_pn_used += daysWithin(row, yearStart, end);
+      } else if (row.id !== target.id && PENDING_STATUSES.includes(row.status)) {
+        stats.pending_other += daysWithin(row, start, end);
+      }
+    }
+    stats.approved_total = round(stats.approved_total);
+    stats.pending_other = round(stats.pending_other);
+    stats.year_pn_used = round(stats.year_pn_used);
+    out.set(target.id, stats);
+  }
+  return out;
+}
+
 // Cấp duyệt đầu tiên là quản lý trực tiếp. Nếu bộ phận không có Tổ trưởng,
 // dùng Trưởng phòng được khai báo cho bộ phận (hoặc theo chức danh) thay thế.
 export const LEVEL_ONE_APPROVER_SQL = `
@@ -274,6 +352,28 @@ export async function listLeaveRequests(
       is_own: actorEmployeeId === employeeId,
     };
   });
+
+  // Thống kê nghỉ trong tháng cho từng đơn. Chỉ tính cho nhân viên đã có
+  // trong danh sách (đã lọc quyền), nên không lộ dữ liệu ngoài phạm vi xem.
+  const dataRows = data as unknown as Array<Record<string, unknown>>;
+  const visible = dataRows.filter((row) => typeof row.from_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.from_date as string));
+  if (visible.length) {
+    const periods = visible.map((row) => (row.from_date as string).slice(0, 7)).sort();
+    const rangeStart = `${periods[0].slice(0, 4)}-01-01`;
+    const rangeEnd = monthBounds(periods[periods.length - 1]).end;
+    const employeeIds = new Set(visible.map((row) => Number(row.employee_id)));
+    const { results: poolRows } = await env.DB.prepare(
+      `SELECT id, employee_id, type_code, from_date, to_date, days, status
+       FROM leave_requests
+       WHERE status != 'rejected' AND from_date <= ? AND to_date >= ?`,
+    ).bind(rangeEnd, rangeStart).all<LeaveForMonthStats>();
+    const pool = poolRows.filter((row) => employeeIds.has(Number(row.employee_id)));
+    const stats = buildLeaveMonthStats(
+      visible.map((row) => ({ id: Number(row.id), employee_id: Number(row.employee_id), from_date: row.from_date as string })),
+      pool,
+    );
+    for (const row of dataRows) row.month_stats = stats.get(Number(row.id)) ?? null;
+  }
 
   let summary: ReturnType<typeof buildLeaveSummary> = [];
   if (params.period && /^\d{4}-\d{2}$/.test(params.period)) {

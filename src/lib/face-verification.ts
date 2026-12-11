@@ -21,6 +21,9 @@ const config: Partial<Config> = {
   gesture: { enabled: true },
 };
 
+/** Width the live camera frames are analysed at (the saved photo keeps full size). */
+const LIVE_WIDTH = 640;
+
 let enginePromise: Promise<Human> | null = null;
 
 async function getEngine(): Promise<Human> {
@@ -43,10 +46,13 @@ async function getEngine(): Promise<Human> {
 let detectionQueue: Promise<unknown> = Promise.resolve();
 function detect(human: Human, input: Parameters<Human['detect']>[0], fresh = false) {
   const pending = detectionQueue.then(async () => {
-    if (!fresh) return human.detect(input);
+    // Live video: analyse a 640px-wide copy so weak phones keep up.
+    if (!fresh) return human.detect(input, { filter: { width: LIVE_WIDTH } });
     const previous = human.config;
     try {
       return await human.detect(input, {
+        // Reference photo and final snapshot: full resolution.
+        filter: { width: 0 },
         cacheSensitivity: 0,
         face: {
           detector: { skipFrames: 0, skipTime: 0 },
