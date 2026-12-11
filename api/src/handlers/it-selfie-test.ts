@@ -1,5 +1,6 @@
 import type { Env } from '../middleware/auth';
 import { error, json, readJson } from '../utils';
+import { validateFaceProof, type FaceProofInput } from './checkin-validation';
 
 type Tester = { id: number; phone: string; role: string; active: number; photo_url?: string | null };
 type TestPhoto = { bytes: Uint8Array; type: string; ext: string };
@@ -23,14 +24,14 @@ export function vietnamTestStamp(now = new Date()) {
   };
 }
 
-export function decodeTestPhoto(photo: unknown): TestPhoto | null {
-  if (typeof photo !== 'string' || photo.length > Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 100) return null;
+export function decodeTestPhoto(photo: unknown, maxBytes = MAX_IMAGE_BYTES): TestPhoto | null {
+  if (typeof photo !== 'string' || photo.length > Math.ceil(maxBytes * 4 / 3) + 100) return null;
   const match = /^data:image\/(jpeg|jpg|png);base64,([A-Za-z0-9+/=]+)$/.exec(photo);
   if (!match) return null;
   try {
     const bytes = Uint8Array.from(atob(match[2]), c => c.charCodeAt(0));
     const png = match[1] === 'png';
-    if (bytes.length < 8 || bytes.length > MAX_IMAGE_BYTES) return null;
+    if (bytes.length < 8 || bytes.length > maxBytes) return null;
     if (png ? ![137,80,78,71,13,10,26,10].every((v,i) => bytes[i] === v) : !(bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255)) return null;
     return { bytes, type: png ? 'image/png' : 'image/jpeg', ext: png ? 'png' : 'jpg' };
   } catch { return null; }
@@ -40,7 +41,7 @@ export function validateTestInput(body: Record<string, unknown>): string | null 
   if (body.type !== 'in' && body.type !== 'out') return 'Chọn chấm thử vào hoặc ra.';
   if (typeof body.lat !== 'number' || !Number.isFinite(body.lat) || Math.abs(body.lat) > 90 || typeof body.lng !== 'number' || !Number.isFinite(body.lng) || Math.abs(body.lng) > 180) return 'Cần vị trí GPS hợp lệ để chấm thử.';
   if (['faceSimilarity', 'faceReal', 'faceLive'].some(k => typeof body[k] !== 'number' || !Number.isFinite(body[k]) || (body[k] as number) < 0 || (body[k] as number) > 1)) return 'Kết quả kiểm tra khuôn mặt không hợp lệ.';
-  if ((body.faceSimilarity as number) < 0.55 || (body.faceReal as number) < 0.6 || (body.faceLive as number) < 0.6 || body.blinkVerified !== true) return 'Chưa xác nhận đúng khuôn mặt trực tiếp và chớp mắt.';
+  if (validateFaceProof(body as FaceProofInput)) return 'Chưa xác nhận đúng khuôn mặt trực tiếp và thử thách.';
   return null;
 }
 

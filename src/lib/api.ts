@@ -666,7 +666,7 @@ export function fetchNotifications() {
 /** Ghi nhận chấm công vào/ra kèm ảnh selfie + toạ độ. */
 export function saveCheckin(data: {
   type: "in" | "out";
-  time: string;
+  time?: string;
   lat?: number | null;
   lng?: number | null;
   accuracy?: number | null;
@@ -676,6 +676,8 @@ export function saveCheckin(data: {
   faceReal: number;
   faceLive: number;
   blinkVerified: boolean;
+  livenessVerified?: boolean;
+  livenessChallenge?: "blink" | "turn";
 }) {
   return api.post<{ success: boolean; data: ApiCheckin | null }>("/attendance/checkin", data);
 }

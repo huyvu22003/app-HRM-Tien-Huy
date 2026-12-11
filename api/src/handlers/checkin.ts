@@ -1,7 +1,10 @@
 import type { Env } from "../middleware/auth";
 import { json, error, readJson } from "../utils";
 import { getActorEmployeeScope } from "./access-scope";
-import { getItSelfieTester, getTodayItSelfieTest, saveItSelfieTest, canReadItTestPhoto } from './it-selfie-test';
+import { getItSelfieTester, getTodayItSelfieTest, saveItSelfieTest, canReadItTestPhoto, decodeTestPhoto, vietnamTestStamp } from './it-selfie-test';
+
+import { validateFaceProof, type FaceProofInput } from "./checkin-validation";
+export { validateFaceProof } from "./checkin-validation";
 
 interface CheckinEmployee {
   id: number;
@@ -35,16 +38,6 @@ function todayStr(): string {
   }).format(new Date());
 }
 
-/** Giải mã data URL base64 → bytes để lưu R2. */
-function dataUrlToBytes(dataUrl: string): { bytes: ArrayBuffer; type: string } | null {
-  const m = /^data:([^;]+);base64,(.*)$/s.exec(dataUrl);
-  if (!m) return null;
-  const bin = atob(m[2]);
-  const arr = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-  return { bytes: arr.buffer, type: m[1] || "image/jpeg" };
-}
-
 /** GET /api/attendance/checkin/today — trạng thái chấm công hôm nay của người đăng nhập. */
 export async function getTodayCheckin(_request: Request, env: Env, userId: number): Promise<Response> {
   const tester = await getItSelfieTester(env, userId);
@@ -57,7 +50,7 @@ export async function getTodayCheckin(_request: Request, env: Env, userId: numbe
   return json({ data: row ?? null, enabled: true, referencePhotoUrl: employee.photo_url });
 }
 
-interface CheckinBody {
+interface CheckinBody extends FaceProofInput {
   type?: "in" | "out";
   time?: string;
   lat?: number; lng?: number; accuracy?: number;
@@ -69,19 +62,9 @@ interface CheckinBody {
   blinkVerified?: boolean;
 }
 
-export function validateFaceProof(body: Pick<CheckinBody, "faceSimilarity" | "faceReal" | "faceLive" | "blinkVerified">): string | null {
-  if (typeof body.faceSimilarity !== "number" || body.faceSimilarity < 0.55) return "Khuôn mặt không khớp ảnh hồ sơ";
-  if (typeof body.faceReal !== "number" || body.faceReal < 0.6
-    || typeof body.faceLive !== "number" || body.faceLive < 0.6
-    || body.blinkVerified !== true) {
-    return "Không xác nhận được khuôn mặt trực tiếp. Vui lòng nhìn camera và chớp mắt";
-  }
-  return null;
-}
-
 /**
  * POST /api/attendance/checkin — ghi nhận chấm công vào/ra kèm ảnh selfie + toạ độ.
- * Ảnh lưu R2 (nếu bật); nếu R2 chưa bật vẫn ghi nhận giờ + toạ độ.
+ * Ảnh bằng chứng bắt buộc lưu R2; giờ chấm công lấy từ máy chủ (Việt Nam).
  */
 export async function saveCheckin(request: Request, env: Env, userId: number): Promise<Response> {
   const tester = await getItSelfieTester(env, userId);
@@ -93,57 +76,41 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
 
   const body = await readJson<CheckinBody>(request);
   if (typeof body.lat !== "number" || !Number.isFinite(body.lat)
-    || typeof body.lng !== "number" || !Number.isFinite(body.lng)) {
+    || Math.abs(body.lat) > 90 || typeof body.lng !== "number" || !Number.isFinite(body.lng) || Math.abs(body.lng) > 180) {
     return error("Phải bật định vị GPS để chấm công", 400);
   }
-  if (!body.photo || !/^data:image\/(jpeg|jpg|png);base64,/i.test(body.photo)) {
-    return error("Phải chụp ảnh selfie để chấm công", 400);
-  }
+  if (body.type !== 'in' && body.type !== 'out') return error('Chọn chấm công vào hoặc ra', 400);
+  if (body.accuracy !== undefined && (typeof body.accuracy !== 'number' || !Number.isFinite(body.accuracy) || body.accuracy < 0)) return error('Độ chính xác GPS không hợp lệ', 400);
+  const photo = decodeTestPhoto(body.photo, 5 * 1024 * 1024);
+  if (!photo) return error('Cần ảnh selfie JPEG/PNG hợp lệ, tối đa 5 MB', 400);
   const faceProofError = validateFaceProof(body);
   if (faceProofError) return error(faceProofError, 403);
-  const type = body.type === "out" ? "out" : "in";
-  const now = new Date();
-  const time = body.time || `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  const date = todayStr();
+  if (!env.STORAGE) return error('Kho ảnh chưa sẵn sàng, chưa ghi nhận chấm công', 503);
+  const type = body.type;
+  const { time, date } = vietnamTestStamp();
+  const existing = await env.DB.prepare('SELECT * FROM checkins WHERE employee_id = ? AND date = ?')
+    .bind(empId, date).first<CheckinRow>();
+  if (type === 'in' && existing?.time_in) return error('Đã chấm vào hôm nay. Vui lòng tải lại trạng thái', 409);
+  if (type === 'out' && (!existing?.time_in || existing.time_out)) return error('Chưa chấm vào hoặc đã chấm ra hôm nay', 409);
 
-  // Lưu ảnh lên R2 (nếu có ảnh và R2 đã bật).
-  let photoKey: string | null = null;
-  if (body.photo && env.STORAGE) {
-    const decoded = dataUrlToBytes(body.photo);
-    if (decoded) {
-      const ext = decoded.type.includes("png") ? "png" : "jpg";
-      photoKey = `checkin-${empId}-${date}-${type}-${Date.now()}.${ext}`;
-      await env.STORAGE.put(photoKey, decoded.bytes, { httpMetadata: { contentType: decoded.type } });
+  const photoKey = `checkin-${empId}-${date}-${type}-${crypto.randomUUID()}.${photo.ext}`;
+  await env.STORAGE.put(photoKey, photo.bytes, { httpMetadata: { contentType: photo.type } });
+  try {
+    const result = !existing
+      ? await env.DB.prepare(
+        "INSERT INTO checkins (employee_id, date, time_in, time_out, lat, lng, accuracy, photo_key, photo_out_key, workplace, face_similarity, face_real, face_live) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?, ?, ?, ?) ON CONFLICT(employee_id, date) DO NOTHING",
+      ).bind(empId, date, time, body.lat, body.lng, body.accuracy ?? null, photoKey, body.workplace ?? null, body.faceSimilarity, body.faceReal, body.faceLive).run()
+      : await env.DB.prepare(type === 'in'
+        ? 'UPDATE checkins SET time_in = ?, lat = ?, lng = ?, accuracy = ?, photo_key = ?, workplace = ?, face_similarity = ?, face_real = ?, face_live = ? WHERE id = ? AND time_in IS NULL'
+        : 'UPDATE checkins SET time_out = ?, lat = ?, lng = ?, accuracy = ?, photo_out_key = ?, workplace = ?, face_similarity = ?, face_real = ?, face_live = ? WHERE id = ? AND time_in IS NOT NULL AND time_out IS NULL'
+      ).bind(time, body.lat, body.lng, body.accuracy ?? existing.accuracy, photoKey, body.workplace ?? existing.workplace, body.faceSimilarity, body.faceReal, body.faceLive, existing.id).run();
+    if (!(result.meta.changes ?? 0)) {
+      await env.STORAGE.delete(photoKey);
+      return error('Lượt chấm công đã tồn tại. Vui lòng tải lại trạng thái', 409);
     }
-  }
-
-  const existing = await env.DB.prepare("SELECT * FROM checkins WHERE employee_id = ? AND date = ?")
-    .bind(empId, date)
-    .first<CheckinRow>();
-
-  if (!existing) {
-    await env.DB.prepare(
-      "INSERT INTO checkins (employee_id, date, time_in, time_out, lat, lng, accuracy, photo_key, photo_out_key, workplace, face_similarity, face_real, face_live) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-      .bind(
-        empId, date,
-        type === "in" ? time : null,
-        type === "out" ? time : null,
-        body.lat, body.lng, body.accuracy ?? null,
-        type === "in" ? photoKey : null,
-        type === "out" ? photoKey : null,
-        body.workplace ?? null,
-        body.faceSimilarity, body.faceReal, body.faceLive,
-      )
-      .run();
-  } else if (type === "in") {
-    await env.DB.prepare("UPDATE checkins SET time_in = ?, lat = ?, lng = ?, accuracy = ?, photo_key = COALESCE(?, photo_key), workplace = ?, face_similarity = ?, face_real = ?, face_live = ? WHERE id = ?")
-      .bind(time, body.lat, body.lng, body.accuracy ?? existing.accuracy, photoKey, body.workplace ?? existing.workplace, body.faceSimilarity, body.faceReal, body.faceLive, existing.id)
-      .run();
-  } else {
-    await env.DB.prepare("UPDATE checkins SET time_out = ?, lat = ?, lng = ?, accuracy = ?, photo_out_key = COALESCE(?, photo_out_key), workplace = ?, face_similarity = ?, face_real = ?, face_live = ? WHERE id = ?")
-      .bind(time, body.lat, body.lng, body.accuracy ?? existing.accuracy, photoKey, body.workplace ?? existing.workplace, body.faceSimilarity, body.faceReal, body.faceLive, existing.id)
-      .run();
+  } catch (err) {
+    await env.STORAGE.delete(photoKey);
+    throw err;
   }
 
   const row = await env.DB.prepare("SELECT * FROM checkins WHERE employee_id = ? AND date = ?").bind(empId, date).first<CheckinRow>();

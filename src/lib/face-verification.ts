@@ -26,12 +26,25 @@ let enginePromise: Promise<Human> | null = null;
 async function getEngine(): Promise<Human> {
   if (!enginePromise) {
     enginePromise = (async () => {
-      const human = new Human(config);
-      await human.load();
-      return human;
+      try {
+        const human = new Human(config);
+        await human.load();
+        return human;
+      } catch (error) {
+        enginePromise = null; // A transient model/network failure must allow Retry.
+        throw error;
+      }
     })();
   }
   return enginePromise;
+}
+
+// Human keeps mutable inference state; reference/video/snapshot calls must not overlap.
+let detectionQueue: Promise<unknown> = Promise.resolve();
+function detect(human: Human, input: Parameters<Human['detect']>[0]) {
+  const pending = detectionQueue.then(() => human.detect(input));
+  detectionQueue = pending.catch(() => undefined);
+  return pending;
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -46,7 +59,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 
 export async function loadReferenceDescriptor(photoUrl: string): Promise<number[]> {
   const [human, image] = await Promise.all([getEngine(), loadImage(photoUrl)]);
-  const result = await human.detect(image);
+  const result = await detect(human, image);
   if (result.face.length !== 1 || !result.face[0].embedding?.length) {
     throw new Error("Ảnh hồ sơ phải có đúng một khuôn mặt nhìn rõ chính diện.");
   }
@@ -64,9 +77,9 @@ export interface LiveFaceResult {
   live: number;
 }
 
-export async function analyzeLiveFace(video: HTMLVideoElement, reference: number[]): Promise<LiveFaceResult> {
+export async function analyzeLiveFace(video: HTMLVideoElement | HTMLCanvasElement, reference: number[]): Promise<LiveFaceResult> {
   const human = await getEngine();
-  const result = await human.detect(video);
+  const result = await detect(human, video);
   if (result.face.length !== 1 || !result.face[0].embedding?.length) {
     return { face: null, gestures: [], similarity: 0, real: 0, live: 0 };
   }
