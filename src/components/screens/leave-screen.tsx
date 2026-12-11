@@ -70,6 +70,11 @@ function ApprovalCell({
           {busy ? "Đang xử lý…" : "Duyệt"}
         </button>
       )}
+      {!approveActive && rejectActive && (
+        <button disabled title="Chờ cấp trước duyệt" className="rounded-[7px] bg-[var(--color-success)] px-2 py-1 text-[10.5px] font-semibold text-white opacity-40">
+          Duyệt
+        </button>
+      )}
       {rejectActive && (
         <button onClick={() => onDecision("reject")} disabled={busy} className="rounded-[7px] border border-[var(--color-danger)] px-2 py-1 text-[10.5px] font-semibold text-[var(--color-danger)] disabled:opacity-60">
           Từ chối

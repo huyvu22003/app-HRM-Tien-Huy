@@ -67,6 +67,9 @@ export function MobileApprovals({ go }: { go: Go }) {
                 {r.can_reject && <button onClick={() => act(r, "reject")} disabled={busy !== null} className="flex h-[42px] flex-1 items-center justify-center gap-1.5 rounded-[11px] border border-[#f0c9c4] bg-[#fdf4f3] text-[13px] font-bold text-[var(--color-danger)] disabled:opacity-50">
                   {busy === r.id ? <Loader2 size={16} className="animate-spin" /> : <X size={16} />} Từ chối
                 </button>}
+                {!r.can_approve && r.can_reject && <button disabled title="Chờ cấp trước duyệt" className="flex h-[42px] flex-1 items-center justify-center gap-1.5 rounded-[11px] bg-[var(--color-success)] text-[13px] font-bold text-white opacity-40">
+                  <Check size={16} /> Duyệt
+                </button>}
                 {r.can_approve && <button onClick={() => act(r, "approve")} disabled={busy !== null} className="flex h-[42px] flex-1 items-center justify-center gap-1.5 rounded-[11px] bg-[var(--color-success)] text-[13px] font-bold text-white disabled:opacity-50">
                   {busy === r.id ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Duyệt
                 </button>}
