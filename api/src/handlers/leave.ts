@@ -2,6 +2,7 @@ import type { Env } from "../middleware/auth";
 import { json, error, readJson, getParams } from "../utils";
 import { canAccessEmployee } from "./access-scope";
 import { applyApprovedLeaveRecordToAttendance } from "./attendance";
+import { maternityInfoForLeaves, syncCheckupLeaves, validateMaternityLeave } from "./maternity-sync";
 
 export const LEAVE_TYPE_CODES = ["PN", "PB", "VR", "TS", "PC", "PT", "TNLD"] as const;
 const LEAVE_SUMMARY_TYPES = ["VR", "PB", "TS", "PC", "PT", "TNLD"] as const;
@@ -375,6 +376,13 @@ export async function listLeaveRequests(
     for (const row of dataRows) row.month_stats = stats.get(Number(row.id)) ?? null;
   }
 
+  // Đơn thai sản: cho người duyệt biết hồ sơ thai kỳ đã khám mấy lần / 5.
+  const maternityInfo = await maternityInfoForLeaves(
+    env,
+    dataRows.map((row) => ({ id: Number(row.id), employee_id: Number(row.employee_id), type_code: String(row.type_code ?? "") })),
+  );
+  for (const row of dataRows) row.maternity_info = maternityInfo.get(Number(row.id)) ?? null;
+
   let summary: ReturnType<typeof buildLeaveSummary> = [];
   if (params.period && /^\d{4}-\d{2}$/.test(params.period)) {
     const [year, month] = params.period.split("-").map(Number);
@@ -416,6 +424,8 @@ interface LeaveRequestBody {
   toDate?: string;
   days?: number;
   reason?: string;
+  /** Chỉ cho đơn thai sản (TS): checkup | medical | birth. */
+  tsKind?: string;
 }
 
 export async function createLeaveRequest(request: Request, env: Env, userId: number, role: string): Promise<Response> {
@@ -423,8 +433,9 @@ export async function createLeaveRequest(request: Request, env: Env, userId: num
   if (!body.employeeId || !body.typeCode || !body.fromDate || !body.toDate || body.days === undefined) {
     return error("Thiếu thông tin đơn nghỉ phép", 400);
   }
-  const invalid = validateLeaveRequestInput(body);
+  const invalid = validateLeaveRequestInput(body) ?? validateMaternityLeave(body);
   if (invalid) return error(invalid, 400);
+  const tsKind = body.typeCode === "TS" ? (body.tsKind as string) : null;
   const fromDate = body.fromDate as string;
   const toDate = body.toDate as string;
   const days = body.days as number;
@@ -475,8 +486,8 @@ export async function createLeaveRequest(request: Request, env: Env, userId: num
   const result = await env.DB.prepare(
     `INSERT INTO leave_requests
        (employee_id, type_code, from_date, to_date, days, reason, created_by,
-        status, current_step, approved_l1_by, approved_l1_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        status, current_step, approved_l1_by, approved_l1_at, ts_kind)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       body.employeeId, body.typeCode, fromDate, toDate, days,
@@ -485,6 +496,7 @@ export async function createLeaveRequest(request: Request, env: Env, userId: num
       initialWorkflow.currentStep,
       selfApprovedByLead ? userId : null,
       selfApprovedByLead ? new Date().toISOString() : null,
+      tsKind,
     )
     .run();
 
@@ -526,6 +538,7 @@ export async function updateLeaveRequest(
     level_one_approver_id: number | null;
     applicant_is_hr: number;
     type_code: string;
+    ts_kind: string | null;
     days: number;
     from_date: string;
     status: string;
@@ -619,7 +632,19 @@ export async function updateLeaveRequest(
       attendanceLink = { state: "queued_sync_error" };
     }
 
-    return json({ success: true, status: "approved", attendanceLink });
+    // Đơn khám thai định kỳ: tự ghi vào lần khám trống tiếp theo của hồ sơ.
+    // Chưa có hồ sơ thì đơn vẫn duyệt xong; HR được nhắc tạo hồ sơ và đơn sẽ
+    // tự được ghi vào khi hồ sơ được tạo.
+    let maternitySync: unknown;
+    if (leave.type_code === "TS" && leave.ts_kind === "checkup") {
+      try {
+        maternitySync = await syncCheckupLeaves(env, leave.employee_id);
+      } catch {
+        maternitySync = { state: "sync_error" };
+      }
+    }
+
+    return json({ success: true, status: "approved", attendanceLink, maternitySync });
   }
 
   return error("Thiếu tham số action (approve|reject)", 400);

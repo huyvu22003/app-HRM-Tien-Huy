@@ -288,7 +288,7 @@ export function AppShell({
                     ) : (notificationData?.data ?? []).map((n) => (
                       <button
                         key={n.id}
-                        onClick={() => { if (n.kind === "leave_pending") handleNavigate("leave"); setNotifOpen(false); }}
+                        onClick={() => { if (n.kind === "leave_pending" || n.kind === "maternity_checkup") handleNavigate("leave"); setNotifOpen(false); }}
                         className="block w-full border-b border-[var(--color-border-light)] px-4 py-3 text-left last:border-0 hover:bg-[var(--color-page-bg)]"
                       >
                         <div className="text-[13px] font-medium text-[var(--color-text-secondary)]">{n.title}</div>

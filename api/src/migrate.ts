@@ -439,6 +439,21 @@ const STEPS: { id: string; run: (env: Env) => Promise<void> }[] = [
       await env.DB.prepare("ALTER TABLE leave_requests_new RENAME TO leave_requests").run();
     },
   },
+  {
+    // Chỉ THÊM cột/chỉ mục (không sửa dữ liệu cũ, chạy lại an toàn):
+    // - leave_requests.ts_kind: lý do của đơn thai sản (checkup = khám thai
+    //   định kỳ, medical = bệnh lý thai / y tế khác, birth = nghỉ sinh).
+    // - prenatal_checkups.leave_request_id: lần khám được ghi tự động từ đơn
+    //   nghỉ nào — đơn đó đã cộng công PTS nên lần khám không được áp lại.
+    // LƯU Ý: nếu sau này dựng lại bảng leave_requests (kiểu bước 034), phải giữ
+    // cột ts_kind trong danh sách cột.
+    id: "035_maternity_leave_link",
+    run: async (env) => {
+      await addColumn(env, "leave_requests", "ts_kind", "TEXT");
+      await addColumn(env, "prenatal_checkups", "leave_request_id", "INTEGER");
+      await env.DB.exec("CREATE INDEX IF NOT EXISTS idx_prenatal_leave ON prenatal_checkups(leave_request_id)");
+    },
+  },
 ];
 
 /** Áp các bước migrate còn thiếu (một lần cho mỗi isolate). */

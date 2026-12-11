@@ -1,10 +1,13 @@
 import type { Env } from "../middleware/auth";
 import { json } from "../utils";
 import { LEVEL_ONE_APPROVER_SQL } from "./leave";
+import { unlinkedCheckupLeaves } from "./maternity-sync";
 
 /**
  * Thông báo cho người đăng nhập, suy ra TỪ DỮ LIỆU THẬT (không bảng riêng):
  *   - Quản lý (lead/hr/super): đơn nghỉ đang chờ duyệt.
+ *   - HR/super: đơn khám thai đã duyệt nhưng chưa ghi được vào hồ sơ thai kỳ
+ *     (chưa có hồ sơ, hoặc hồ sơ đã đủ 5 lần).
  *   - Nhân viên: đơn nghỉ của mình vừa được duyệt/từ chối; báo cáo ngày được duyệt.
  * `unread` = sự kiện trong 2 ngày gần nhất (heuristic, chưa lưu trạng thái đã đọc).
  */
@@ -13,7 +16,7 @@ const LEAVE_LABEL: Record<string, string> = { PN: "Phép năm", PB: "Phép bện
 
 interface Notif {
   id: string;
-  kind: "leave_pending" | "leave_approved" | "leave_rejected" | "report";
+  kind: "leave_pending" | "leave_approved" | "leave_rejected" | "report" | "maternity_checkup";
   tone: "warning" | "success" | "danger" | "accent";
   title: string;
   body: string;
@@ -59,6 +62,20 @@ export async function getNotifications(_request: Request, env: Env, userId: numb
         at: r.created_at, unread: isRecent(r.created_at),
       });
     }
+    }
+  }
+
+  if (role === "hr" || role === "super") {
+    for (const r of await unlinkedCheckupLeaves(env)) {
+      const noRecord = Number(r.has_record) !== 1;
+      out.push({
+        id: `mc-${r.id}`, kind: "maternity_checkup", tone: "warning",
+        title: noRecord ? "Cần tạo hồ sơ thai sản" : "Hồ sơ thai sản đã đủ 5 lần khám",
+        body: noRecord
+          ? `${r.employee_name} nghỉ khám thai ngày ${r.from_date} (đơn #${r.id}) nhưng chưa có hồ sơ theo dõi thai kỳ. Tạo hồ sơ để ghi lần khám.`
+          : `${r.employee_name} nghỉ khám thai ngày ${r.from_date} (đơn #${r.id}) nhưng hồ sơ đã đủ 5 lần — kiểm tra lại.`,
+        at: r.at, unread: isRecent(r.at),
+      });
     }
   }
 

@@ -650,7 +650,7 @@ export async function loadCheckinPhoto(key: string): Promise<string | null> {
 
 export interface ApiNotification {
   id: string;
-  kind: "leave_pending" | "leave_approved" | "leave_rejected" | "report";
+  kind: "leave_pending" | "leave_approved" | "leave_rejected" | "report" | "maternity_checkup";
   tone: "warning" | "success" | "danger" | "accent";
   title: string;
   body: string;
@@ -767,6 +767,19 @@ export interface ApiLeaveRequest {
   is_own?: boolean;
   /** Tháng của đơn: nhân viên đã nghỉ bao nhiêu (đã duyệt) và còn chờ duyệt. */
   month_stats?: ApiLeaveMonthStats | null;
+  /** Chỉ đơn thai sản (TS): checkup | medical | birth. */
+  ts_kind?: TsKind | null;
+  /** Chỉ đơn thai sản: hồ sơ thai kỳ đã khám mấy lần / 5. */
+  maternity_info?: ApiLeaveMaternityInfo | null;
+}
+
+export type TsKind = "checkup" | "medical" | "birth";
+
+export interface ApiLeaveMaternityInfo {
+  has_record: boolean;
+  used: number;
+  linked_seq: number | null;
+  max: number;
 }
 
 export interface ApiLeaveMonthStats {
@@ -824,6 +837,21 @@ export interface ApiPrenatalCheckup {
   doc_key: string | null;
   doc_name: string | null;
   note: string | null;
+  /** Lần khám ghi tự động từ đơn nghỉ (ngày/số ngày lấy theo đơn, không sửa). */
+  leave_request_id?: number | null;
+  applied?: number | null;
+}
+
+/** Đơn nghỉ thai sản của nhân viên (không gồm đơn bị từ chối). */
+export interface ApiMaternityRelatedLeave {
+  id: number;
+  ts_kind: TsKind | null;
+  from_date: string;
+  to_date: string;
+  days: number;
+  status: string;
+  reason: string | null;
+  linked_seq: number | null;
 }
 
 export interface ApiMaternity {
@@ -841,6 +869,7 @@ export interface ApiMaternity {
   status: string;
   note: string | null;
   checkups: ApiPrenatalCheckup[];
+  related_leaves?: ApiMaternityRelatedLeave[];
 }
 
 export function fetchMaternity() {
@@ -931,6 +960,8 @@ export function createLeaveRequest(data: {
   toDate: string;
   days: number;
   reason?: string;
+  /** Bắt buộc khi typeCode = "TS". */
+  tsKind?: TsKind;
 }) {
   return api.post<{ id: number }>("/leave/requests", data);
 }
