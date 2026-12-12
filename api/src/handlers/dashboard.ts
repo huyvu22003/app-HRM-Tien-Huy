@@ -3,6 +3,7 @@ import { error, getParams, json } from "../utils";
 import { getActorEmployeeScope } from "./access-scope";
 import { daysWithin } from "./leave";
 import { computeSalary, type SalaryInputRow } from "../../../src/lib/salary-compute";
+import { WORK_START, lateMinutes } from "../../../src/lib/work-time";
 
 /**
  * GET /api/dashboard?period=YYYY-MM — số liệu tổng hợp cho Dashboard HR/BGĐ.
@@ -241,6 +242,72 @@ export function absenteeismRate(row: { std: number; pb: number; vr: number; kp: 
 }
 
 /* ------------------------------------------------------------------ */
+/* Đi trễ                                                              */
+/* ------------------------------------------------------------------ */
+
+export { lateMinutes };
+
+export interface CheckinForLate {
+  employee_id: number;
+  date: string;
+  time_in: string | null;
+  time_out: string | null;
+  name: string;
+  code: string;
+}
+
+export function buildLateStats(
+  rows: CheckinForLate[],
+  o: { workStart: string; today: string; since: string; periodStart: string; periodEnd: string },
+) {
+  const daily: Array<{ date: string; checked_in: number; checked_out: number; late: number }> = [];
+  for (let d = o.since; d <= o.today; d = addDays(d, 1)) daily.push({ date: d, checked_in: 0, checked_out: 0, late: 0 });
+  const dayIdx = new Map(daily.map((x, i) => [x.date, i]));
+  const lateToday: Array<{ id: number; name: string; code: string; time_in: string; minutes: number }> = [];
+  const byEmp = new Map<number, { id: number; name: string; code: string; count: number; minutes: number }>();
+  let monthCheckins = 0, monthLate = 0, monthMinutes = 0;
+
+  for (const r of rows) {
+    const minutes = lateMinutes(r.time_in, o.workStart);
+    const i = dayIdx.get(r.date);
+    if (i !== undefined) {
+      daily[i].checked_in++;
+      if (r.time_out) daily[i].checked_out++;
+      if (minutes > 0) daily[i].late++;
+    }
+    if (r.date === o.today && minutes > 0) {
+      lateToday.push({ id: Number(r.employee_id), name: r.name, code: r.code, time_in: (r.time_in ?? "").slice(0, 5), minutes });
+    }
+    if (r.date >= o.periodStart && r.date <= o.periodEnd) {
+      monthCheckins++;
+      if (minutes > 0) {
+        monthLate++;
+        monthMinutes += minutes;
+        const cur = byEmp.get(Number(r.employee_id)) ?? { id: Number(r.employee_id), name: r.name, code: r.code, count: 0, minutes: 0 };
+        cur.count++;
+        cur.minutes += minutes;
+        byEmp.set(cur.id, cur);
+      }
+    }
+  }
+  lateToday.sort((a, b) => b.minutes - a.minutes);
+  const top = [...byEmp.values()].sort((a, b) => b.count - a.count || b.minutes - a.minutes);
+  return {
+    daily,
+    lateToday,
+    month: {
+      checkins: monthCheckins,
+      late: monthLate,
+      late_people: byEmp.size,
+      /** % lượt chấm vào bị trễ trong kỳ. */
+      late_rate: monthCheckins ? +((monthLate / monthCheckins) * 100).toFixed(1) : 0,
+      avg_minutes: monthLate ? +(monthMinutes / monthLate).toFixed(1) : 0,
+      top: top.slice(0, 10),
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* Handler                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -278,30 +345,30 @@ export async function getDashboard(request: Request, env: Env, userId: number, r
   const workforce = buildWorkforce(employees, period, today);
   const activeIds = new Set(employees.filter((e) => e.status !== "Nghỉ việc").map((e) => Number(e.id)));
 
-  // ---------- Chấm công khuôn mặt ----------
+  // ---------- Chấm công khuôn mặt + đi trễ ----------
+  const workStart = WORK_START;
   const since = addDays(today, -(CHECKIN_DAYS - 1));
-  const { results: checkinDays } = await env.DB.prepare(
-    `SELECT c.date, COUNT(*) AS checked_in, SUM(CASE WHEN c.time_out IS NOT NULL AND c.time_out <> '' THEN 1 ELSE 0 END) AS checked_out
+  const periodStart = `${period}-01`;
+  const periodEnd = monthEnd(period);
+  const rangeFrom = since < periodStart ? since : periodStart;
+  const rangeTo = today > periodEnd ? today : periodEnd;
+  const { results: checkinRows } = await env.DB.prepare(
+    `SELECT c.employee_id, c.date, c.time_in, c.time_out, e.name, e.code
      FROM checkins c JOIN employees e ON e.id = c.employee_id
-     WHERE c.date >= ? AND c.date <= ? AND ${scope.where}
-     GROUP BY c.date ORDER BY c.date`,
-  ).bind(since, today, ...scope.args).all<{ date: string; checked_in: number; checked_out: number }>();
+     WHERE c.date >= ? AND c.date <= ? AND c.time_in IS NOT NULL AND c.time_in <> '' AND ${scope.where}`,
+  ).bind(rangeFrom, rangeTo, ...scope.args).all<CheckinForLate>();
   const checkinTotal = await env.DB.prepare(
     `SELECT COUNT(*) AS n FROM checkins c JOIN employees e ON e.id = c.employee_id WHERE ${scope.where}`,
   ).bind(...scope.args).first<{ n: number }>();
-  const byDay = new Map(checkinDays.map((r) => [r.date, r]));
-  const daily: Array<{ date: string; checked_in: number; checked_out: number }> = [];
-  for (let i = CHECKIN_DAYS - 1; i >= 0; i--) {
-    const d = addDays(today, -i);
-    const r = byDay.get(d);
-    daily.push({ date: d, checked_in: Number(r?.checked_in ?? 0), checked_out: Number(r?.checked_out ?? 0) });
-  }
-  const todayRow = daily[daily.length - 1];
+  const lateStats = buildLateStats(checkinRows, { workStart, today, since, periodStart, periodEnd });
   const checkin = {
     available: Number(checkinTotal?.n ?? 0) > 0,
     active: activeIds.size,
-    today: todayRow,
-    daily,
+    work_start: workStart,
+    today: lateStats.daily[lateStats.daily.length - 1],
+    daily: lateStats.daily,
+    late_today: lateStats.lateToday,
+    month: lateStats.month,
   };
 
   // ---------- Bảng công: vắng mặt, tăng ca ----------

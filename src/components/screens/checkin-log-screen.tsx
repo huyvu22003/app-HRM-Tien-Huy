@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { WORK_START, lateMinutes } from "@/lib/work-time";
 import { Loader2, MapPin, Clock, X, ImageOff, ScanFace, ExternalLink, CheckCircle2 } from "lucide-react";
 import { fetchCheckins, loadCheckinPhoto, type ApiCheckinRecord } from "@/lib/api";
 import { useQuery } from "@/lib/hooks";
@@ -90,7 +91,7 @@ export function CheckinLogScreen() {
                     <div className="font-medium text-[var(--color-text-primary)]">{r.employee_name}</div>
                     <div className="text-[11.5px] text-[var(--color-text-muted)]">Mã {r.employee_code}{r.department_name ? ` · ${r.department_name}` : ""}</div>
                   </td>
-                  <td className="px-4 py-2.5 font-[family-name:var(--font-mono)]">{r.time_in ? <span className="inline-flex items-center gap-1"><Clock size={12} className="text-[var(--color-success)]" />{r.time_in}</span> : "—"}</td>
+                  <td className="px-4 py-2.5 font-[family-name:var(--font-mono)]">{r.time_in ? <span className="inline-flex items-center gap-1"><Clock size={12} className={lateMinutes(r.time_in) ? "text-[var(--color-warning)]" : "text-[var(--color-success)]"} />{r.time_in}{lateMinutes(r.time_in) > 0 && <span className="ml-1 rounded-[6px] bg-[var(--color-warning-bg)] px-1.5 py-0.5 font-[family-name:var(--font-sans)] text-[10.5px] font-semibold text-[var(--color-warning)]" title={`Vào ca ${WORK_START}`}>Trễ {lateMinutes(r.time_in)} phút</span>}</span> : "—"}</td>
                   <td className="px-4 py-2.5 font-[family-name:var(--font-mono)]">{r.time_out ? <span className="inline-flex items-center gap-1"><Clock size={12} className="text-[var(--color-accent)]" />{r.time_out}</span> : "—"}</td>
                   <td className="px-4 py-2.5">
                     {r.lat != null && r.lng != null ? (
