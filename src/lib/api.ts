@@ -1234,3 +1234,91 @@ export function updatePermissions(
 ) {
   return api.put<{ success: boolean }>("/permissions", data);
 }
+
+// ---------------- Dashboard HR/BGĐ ----------------
+
+export interface ApiDashBand { label: string; count: number }
+export interface ApiDashPerson { id: number; name: string; code: string; date: string }
+
+export interface ApiDashboard {
+  period: string;
+  today: string;
+  scope: "company" | "department";
+  workforce: {
+    active: number;
+    by_status: ApiDashBand[];
+    resigned_total: number;
+    headcount_change: number;
+    hires_month: number;
+    exits_month: number;
+    turnover_month: number;
+    turnover_12m: number;
+    trend: Array<{ period: string; headcount: number; hires: number; exits: number; turnover: number }>;
+    gender: { male: number; female: number; unknown: number };
+    age_bands: ApiDashBand[];
+    age_unknown: number;
+    avg_age: number | null;
+    tenure_bands: ApiDashBand[];
+    tenure_unknown: number;
+    avg_tenure_years: number | null;
+    contract_types: ApiDashBand[];
+    departments: ApiDashBand[];
+    alerts: {
+      contracts_expiring: ApiDashPerson[];
+      contracts_expired: number;
+      birthdays: ApiDashPerson[];
+      resign_pending: ApiDashPerson[];
+    };
+  };
+  checkin: {
+    available: boolean;
+    active: number;
+    today: { date: string; checked_in: number; checked_out: number };
+    daily: Array<{ date: string; checked_in: number; checked_out: number }>;
+  };
+  attendance: {
+    available: boolean;
+    current: ApiDashAttendancePoint;
+    trend: ApiDashAttendancePoint[];
+  };
+  leave: {
+    available: boolean;
+    on_leave_today: number;
+    pending: { step1: number; step2: number; step3: number };
+    by_type: Array<{ code: string; days: number }>;
+    trend: Array<{ period: string; approved_days: number }>;
+  };
+  kpi: {
+    available: boolean;
+    count: number;
+    avg: number | null;
+    ranks: ApiDashBand[];
+    trend: Array<{ period: string; count: number; avg: number | null }>;
+  };
+  /** null khi vai trò không được xem lương (Tổ trưởng). */
+  payroll: null | {
+    available: boolean;
+    trend: Array<{ period: string; people: number; gross: number; net: number; insurance: number; overtime: number; avg_gross: number }>;
+    /** Kỳ dùng cho cơ cấu theo bộ phận (kỳ gần nhất có bảng công). */
+    by_department_period: string;
+    by_department: Array<{ label: string; gross: number; people: number }>;
+  };
+}
+
+export interface ApiDashAttendancePoint {
+  period: string;
+  rows: number;
+  std: number;
+  actual: number;
+  pn: number;
+  pb: number;
+  vr: number;
+  kp: number;
+  pts: number;
+  ot_hours: number;
+  absenteeism: number;
+}
+
+export function fetchDashboard(period: string) {
+  return api.get<ApiDashboard>(`/dashboard?period=${encodeURIComponent(period)}`);
+}

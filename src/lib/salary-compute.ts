@@ -1,6 +1,38 @@
-import { type ApiSalaryRow } from "@/lib/api";
-
 // Công thức tính lương dùng chung cho bảng lương (desktop) và phiếu lương (mobile).
+
+/**
+ * Các cột bảng lương mà công thức cần. Không phụ thuộc phía trình duyệt để Worker
+ * (dashboard) dùng CHUNG đúng công thức này khi tổng hợp quỹ lương.
+ */
+export interface SalaryInputRow {
+  actual_days?: number | null;
+  advance?: number | null;
+  advance_ck?: number | null;
+  advance_tm?: number | null;
+  allowance?: number | null;
+  attendance_bonus?: number | null;
+  base_salary?: number | null;
+  bhtn_manual?: number | null;
+  bhxh_manual?: number | null;
+  bhyt_manual?: number | null;
+  bonus?: number | null;
+  company_debt?: number | null;
+  dependents?: number | null;
+  gas_allowance?: number | null;
+  gas_days?: number | null;
+  ins_salary_base?: number | null;
+  kp?: number | null;
+  meal_allowance?: number | null;
+  night_allowance?: number | null;
+  ot_holiday_hours?: number | null;
+  ot_night_hours?: number | null;
+  ot_sunday_hours?: number | null;
+  ot_weekday_hours?: number | null;
+  pit_manual?: number | null;
+  pn?: number | null;
+  responsibility_salary?: number | null;
+  vr?: number | null;
+}
 
 export const STD_DAYS = 26;
 const HOURS_PER_DAY = 8;
@@ -75,7 +107,7 @@ export interface SalaryComputed {
   netPay: number;
 }
 
-export function computeSalary(row: ApiSalaryRow): SalaryComputed {
+export function computeSalary(row: SalaryInputRow): SalaryComputed {
   const base = row.base_salary ?? 0;
   const responsibility = row.responsibility_salary ?? 0;
   const allowance = row.allowance ?? 0;

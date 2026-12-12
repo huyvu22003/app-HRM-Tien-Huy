@@ -94,7 +94,7 @@ function monthBounds(period: string): { start: string; end: string } {
 }
 
 /** Số ngày của đơn rơi vào khoảng [rangeFrom, rangeTo], chia theo tỷ lệ ngày lịch. */
-function daysWithin(row: { from_date: string; to_date: string; days: number }, rangeFrom: string, rangeTo: string): number {
+export function daysWithin(row: { from_date: string; to_date: string; days: number }, rangeFrom: string, rangeTo: string): number {
   const total = overlapDays(row.from_date, row.to_date, row.from_date, row.to_date);
   if (!total) return 0;
   return (overlapDays(row.from_date, row.to_date, rangeFrom, rangeTo) * Number(row.days || 0)) / total;

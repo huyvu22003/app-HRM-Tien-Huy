@@ -72,7 +72,7 @@ export default function Home() {
       case "framework":
         return <FrameworkScreen onNavigate={navigate} />;
       case "dashboard":
-        return <DashboardScreen />;
+        return <DashboardScreen period={period} />;
       case "employees":
         return <EmployeesScreen onNavigate={navigate} />;
       case "employee-detail":
