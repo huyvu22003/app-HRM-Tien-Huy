@@ -17,6 +17,7 @@ import { listAttendance, updateAttendance, importAttendance, listAttendancePerio
 import { getTodayCheckin, saveCheckin, serveCheckinPhoto, listCheckins } from "./handlers/checkin";
 import { uploadItTestReference, listItSelfieTests, deleteItSelfieTests } from './handlers/it-selfie-test';
 import { getNotifications } from "./handlers/notifications";
+import { getDashboard } from "./handlers/dashboard";
 import { listReports, createReport, verifyReport } from "./handlers/reports";
 import { listOvertimeDaily, saveOvertimeDaily } from "./handlers/overtime";
 import { listMaternity, createMaternity, updateMaternity, saveCheckups } from "./handlers/maternity";
@@ -98,6 +99,7 @@ const READ_AUTHZ: { re: RegExp; roles: readonly string[] }[] = [
   { re: /^\/api\/maternity(\/.*)?$/, roles: R_HR }, // theo dõi thai sản + giấy BHXH
   { re: /^\/api\/attendance\/leave-suggestions$/, roles: R_HR }, // dữ liệu nghỉ toàn công ty để HR đồng bộ
   { re: /^\/api\/attendance\/checkup-suggestions$/, roles: R_HR }, // gợi ý khám thai (thông tin thai sản)
+  { re: /^\/api\/dashboard$/, roles: R_MANAGER }, // số liệu tổng hợp (lead: bộ phận mình, không có lương)
   { re: /^\/api\/checkins$/, roles: R_MANAGER }, // nhật ký chấm công selfie (vị trí + ảnh)
   { re: /^\/api\/checkin-photos\//, roles: R_MANAGER }, // ảnh chấm công selfie
 ];
@@ -358,6 +360,7 @@ const worker = {
       }
 
       // --- Notifications ---
+      if (method === "GET" && pathname === "/api/dashboard") return withCors(await getDashboard(request, env, userId, userRole));
       if (method === "GET" && pathname === "/api/notifications") return withCors(await getNotifications(request, env, userId, userRole));
 
       // --- Files ---
