@@ -204,7 +204,7 @@ function Dashboard({ d, onRefresh, refreshing }: { d: ApiDashboard; onRefresh: (
 
       {/* 2. Chấm công & vắng mặt */}
       <SectionTitle>Chấm công & vắng mặt</SectionTitle>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <StatTile
           label={isCurrent ? "Đã chấm công hôm nay" : `Chấm công ngày ${formatDate(d.checkin.today.date)}`}
           value={d.checkin.available ? fmtInt(d.checkin.today.checked_in) : "—"}
@@ -212,6 +212,21 @@ function Dashboard({ d, onRefresh, refreshing }: { d: ApiDashboard; onRefresh: (
           sub={d.checkin.available
             ? `${d.checkin.active ? pct((d.checkin.today.checked_in / d.checkin.active) * 100, 0) : "0%"} · ${d.checkin.today.checked_out} đã ra ca`
             : "Đang thử nghiệm"}
+        />
+        <StatTile
+          label="Đi trễ hôm nay"
+          value={d.checkin.available ? fmtInt(d.checkin.late_today.length) : "—"}
+          unit={d.checkin.available ? "người" : undefined}
+          sub={d.checkin.available
+            ? (d.checkin.today.checked_in ? `${pct((d.checkin.late_today.length / d.checkin.today.checked_in) * 100, 0)} · sau ${d.checkin.work_start}` : `Vào ca ${d.checkin.work_start}`)
+            : `Vào ca ${d.checkin.work_start}`}
+        />
+        <StatTile
+          label={`Tỷ lệ đi trễ tháng ${Number(pm)}`}
+          value={d.checkin.month.checkins ? pct(d.checkin.month.late_rate) : "—"}
+          sub={d.checkin.month.checkins
+            ? `${d.checkin.month.late} lượt · ${d.checkin.month.late_people} người`
+            : "Chưa có lượt chấm công trong tháng"}
         />
         <StatTile label="Đang nghỉ phép hôm nay" value={d.leave.available ? fmtInt(d.leave.on_leave_today) : "—"} unit={d.leave.available ? "người" : undefined} sub="Đơn đã duyệt" />
         <StatTile
@@ -231,7 +246,7 @@ function Dashboard({ d, onRefresh, refreshing }: { d: ApiDashboard; onRefresh: (
         <ChartCard
           title="Lượt chấm công khuôn mặt 14 ngày"
           subtitle="Số người chấm vào ca mỗi ngày · đường đứt: nhân sự đang làm"
-          table={d.checkin.available ? { columns: ["Ngày", "Chấm vào", "Ra ca"], rows: d.checkin.daily.map((x) => [formatDate(x.date), x.checked_in, x.checked_out]) } : undefined}
+          table={d.checkin.available ? { columns: ["Ngày", "Chấm vào", "Đi trễ", "Ra ca"], rows: d.checkin.daily.map((x) => [formatDate(x.date), x.checked_in, x.late, x.checked_out]) } : undefined}
         >
           {d.checkin.available ? (
             <ColumnChart
@@ -239,7 +254,7 @@ function Dashboard({ d, onRefresh, refreshing }: { d: ApiDashboard; onRefresh: (
               data={d.checkin.daily.map((x) => ({
                 label: `${Number(x.date.slice(8))}/${Number(x.date.slice(5, 7))}`,
                 value: x.checked_in,
-                tip: <>Chấm vào <b>{x.checked_in}</b> · ra ca <b>{x.checked_out}</b></>,
+                tip: <>Chấm vào <b>{x.checked_in}</b> · trễ <b>{x.late}</b> · ra ca <b>{x.checked_out}</b></>,
               }))}
               reference={{ value: d.checkin.active, label: "Đang làm" }}
             />
@@ -267,6 +282,49 @@ function Dashboard({ d, onRefresh, refreshing }: { d: ApiDashboard; onRefresh: (
             />
           ) : (
             <NotYet>Chưa có bảng công trong 6 tháng gần nhất.<br />Biểu đồ hiện khi HR nhập / chốt bảng công.</NotYet>
+          )}
+        </ChartCard>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <ChartCard
+          title="Số người đi trễ 14 ngày"
+          subtitle={`Chấm vào sau ${d.checkin.work_start} (vào trong phút ${d.checkin.work_start} vẫn tính đúng giờ)`}
+          table={d.checkin.available ? {
+            columns: ["Ngày", "Đi trễ", "Đã chấm vào", "Tỷ lệ"],
+            rows: d.checkin.daily.map((x) => [formatDate(x.date), x.late, x.checked_in, x.checked_in ? pct((x.late / x.checked_in) * 100, 0) : "—"]),
+          } : undefined}
+        >
+          {d.checkin.available ? (
+            <ColumnChart
+              ariaLabel="Số người đi trễ mỗi ngày trong 14 ngày"
+              data={d.checkin.daily.map((x) => ({
+                label: `${Number(x.date.slice(8))}/${Number(x.date.slice(5, 7))}`,
+                value: x.late,
+                tip: <>Đi trễ <b>{x.late}</b> / {x.checked_in} người đã chấm{x.checked_in ? ` (${pct((x.late / x.checked_in) * 100, 0)})` : ""}</>,
+              }))}
+            />
+          ) : (
+            <NotYet>Chỉ số đi trễ lấy từ giờ chấm công khuôn mặt.<br />Biểu đồ tự hiện khi có lượt chấm công.</NotYet>
+          )}
+        </ChartCard>
+        <ChartCard
+          title={`Đi trễ nhiều nhất tháng ${Number(pm)}/${py}`}
+          subtitle={d.checkin.month.late ? `Số lần đi trễ · bình quân ${fmtNum(d.checkin.month.avg_minutes)} phút mỗi lần trễ` : "Số lần đi trễ trong tháng"}
+          table={d.checkin.month.top.length ? {
+            columns: ["Nhân viên", "Số lần", "Tổng phút", "TB phút/lần"],
+            rows: d.checkin.month.top.map((x) => [`${x.name} (${x.code})`, x.count, x.minutes, fmtNum(x.minutes / x.count)]),
+          } : undefined}
+        >
+          {d.checkin.available ? (
+            <HBarList
+              data={d.checkin.month.top.map((x) => ({ label: x.name, value: x.count, tip: `${x.name} (${x.code}): ${x.count} lần, tổng ${x.minutes} phút` }))}
+              format={(n) => `${fmtInt(n)} lần`}
+              limit={6}
+              emptyText="Tháng này chưa có ai đi trễ."
+            />
+          ) : (
+            <NotYet>Chưa có lượt chấm công khuôn mặt.</NotYet>
           )}
         </ChartCard>
       </div>
@@ -347,7 +405,13 @@ function Dashboard({ d, onRefresh, refreshing }: { d: ApiDashboard; onRefresh: (
 
       {/* 6. Cần xử lý */}
       <SectionTitle>Cần xử lý</SectionTitle>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <AlertList
+          icon={<Clock3 size={15} className="text-[var(--color-warning)]" />}
+          title={`Đi trễ hôm nay (vào ca ${d.checkin.work_start})`}
+          items={d.checkin.late_today.map((x) => ({ key: x.id, name: x.name, code: x.code, meta: `${x.time_in} · trễ ${x.minutes} phút` }))}
+          empty={d.checkin.available ? "Hôm nay chưa có ai đi trễ." : "Chưa áp dụng chấm công khuôn mặt."}
+        />
         <AlertList
           icon={<FileWarning size={15} className="text-[var(--color-warning)]" />}
           title="Hợp đồng hết hạn trong 30 ngày"

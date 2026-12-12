@@ -26,3 +26,9 @@ Mỗi phân hệ có cờ `available`; chưa có số liệu thì hiện ô "ch�
 - **Tỷ lệ vắng mặt** = (ốm PB + việc riêng VR + không phép KP) / tổng công chuẩn.
 - **Quỹ lương** là ước tính: mức lương hiện hành × bảng công từng kỳ; chưa phải số đã chốt chi trả. Kỳ đang xem chưa có bảng công thì lấy kỳ gần nhất đã có.
 - Ngày trong hồ sơ nhận cả `YYYY-MM-DD` và `DD/MM/YYYY`.
+
+## Đi trễ
+- Giờ vào ca: `WORK_START = "07:30"` trong `src/lib/work-time.ts` — dùng chung cho dashboard (Worker) và nhật ký chấm công. Đổi giờ vào ca: sửa hằng số này.
+- Trễ = giờ chấm vào (`checkins.time_in`) sau giờ vào ca. Chấm trong phút 07:30 (đến 07:30:59) vẫn đúng giờ; 07:31 trở đi tính trễ theo phút.
+- Chỉ số: số người đi trễ hôm nay (kèm danh sách), số người trễ mỗi ngày trong 14 ngày, tỷ lệ trễ trong tháng = lượt trễ / lượt chấm vào, người trễ nhiều nhất tháng (số lần, tổng phút).
+- Chưa tính ca khác / làm bán thời gian: mọi người cùng giờ vào ca 07:30.

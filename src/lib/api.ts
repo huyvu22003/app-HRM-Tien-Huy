@@ -1273,8 +1273,19 @@ export interface ApiDashboard {
   checkin: {
     available: boolean;
     active: number;
-    today: { date: string; checked_in: number; checked_out: number };
-    daily: Array<{ date: string; checked_in: number; checked_out: number }>;
+    /** Giờ vào ca, "HH:MM" (mặc định 07:30). */
+    work_start: string;
+    today: { date: string; checked_in: number; checked_out: number; late: number };
+    daily: Array<{ date: string; checked_in: number; checked_out: number; late: number }>;
+    late_today: Array<{ id: number; name: string; code: string; time_in: string; minutes: number }>;
+    month: {
+      checkins: number;
+      late: number;
+      late_people: number;
+      late_rate: number;
+      avg_minutes: number;
+      top: Array<{ id: number; name: string; code: string; count: number; minutes: number }>;
+    };
   };
   attendance: {
     available: boolean;

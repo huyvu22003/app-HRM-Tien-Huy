@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { absenteeismRate, buildWorkforce, monthEnd, parseDay, periodsBack, type WorkforceEmployee } from "./dashboard";
+import { absenteeismRate, buildLateStats, buildWorkforce, lateMinutes, monthEnd, parseDay, periodsBack, type WorkforceEmployee } from "./dashboard";
 
 const emp = (over: Partial<WorkforceEmployee>): WorkforceEmployee => ({
   id: 1, status: "Đang làm việc", gender: null, dob: null, join_date: null, resign_date: null,
@@ -71,5 +71,39 @@ describe("buildWorkforce", () => {
     expect(w.alerts.contracts_expiring.map((c) => c.id)).toEqual([2]);
     expect(w.alerts.resign_pending.map((c) => c.id)).toEqual([4]);
     expect(w.alerts.birthdays.map((c) => c.id)).toEqual([2]);
+  });
+});
+
+describe("đi trễ (giờ vào ca 07:30)", () => {
+  it("lateMinutes: trong phút 07:30 vẫn đúng giờ", () => {
+    expect(lateMinutes("07:29:59")).toBe(0);
+    expect(lateMinutes("07:30:59")).toBe(0);
+    expect(lateMinutes("07:31:00")).toBe(1);
+    expect(lateMinutes("08:05:10")).toBe(35);
+    expect(lateMinutes("7:45")).toBe(15);
+    expect(lateMinutes(null)).toBe(0);
+    expect(lateMinutes("08:00:00", "08:00")).toBe(0);
+  });
+
+  it("buildLateStats: theo ngày, hôm nay và cả kỳ", () => {
+    const row = (employee_id: number, date: string, time_in: string, time_out: string | null = null) =>
+      ({ employee_id, date, time_in, time_out, name: `NV${employee_id}`, code: `C${employee_id}` });
+    const s = buildLateStats(
+      [
+        row(1, "2026-12-11", "07:20:00", "17:00:00"),
+        row(2, "2026-12-11", "07:40:00"),
+        row(1, "2026-12-12", "07:50:00"),
+        row(2, "2026-12-12", "07:30:30"),
+        row(3, "2026-12-12", "08:10:00"),
+        row(3, "2026-11-30", "09:00:00"), // ngoài kỳ 12, trong 14 ngày
+      ],
+      { workStart: "07:30", today: "2026-12-12", since: "2026-11-29", periodStart: "2026-12-01", periodEnd: "2026-12-31" },
+    );
+    expect(s.daily).toHaveLength(14);
+    expect(s.daily.find((d) => d.date === "2026-12-11")).toMatchObject({ checked_in: 2, checked_out: 1, late: 1 });
+    expect(s.daily.find((d) => d.date === "2026-11-30")?.late).toBe(1);
+    expect(s.lateToday.map((x) => [x.id, x.minutes])).toEqual([[3, 40], [1, 20]]);
+    expect(s.month).toMatchObject({ checkins: 5, late: 3, late_people: 3, late_rate: 60, avg_minutes: 23.3 });
+    expect(s.month.top[0]).toMatchObject({ id: 3, count: 1, minutes: 40 });
   });
 });
