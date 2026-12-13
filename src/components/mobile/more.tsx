@@ -5,8 +5,8 @@ import { MaternityLeaveInfo } from "@/components/leave/maternity-leave";
 import { useState } from "react";
 import {
   Check, X, Loader2, TrendingUp, TrendingDown, Download, Send, Award, Bell,
-  CalendarClock, CheckCircle2, XCircle, Target, LogOut, ChevronRight, FileText,
-  User as UserIcon, Shield, Phone, Building2, Baby,
+  CalendarClock, CheckCircle2, XCircle, LogOut, ChevronRight, FileText,
+  User as UserIcon, Shield, Phone, Building2, Baby, KeyRound,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery } from "@/lib/hooks";
@@ -20,7 +20,7 @@ import { computeSalary } from "@/lib/salary-compute";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { type Go, currentPeriod, todayLabel } from "./nav";
 
-const ROLE_LABEL: Record<string, string> = { super: "Ban giám đốc", hr: "Nhân sự", lead: "Tổ trưởng", staff: "Nhân viên" };
+const ROLE_LABEL: Record<string, string> = { director: "Giám đốc", super: "Ban giám đốc", hr: "Nhân sự", lead: "Tổ trưởng", staff: "Nhân viên" };
 const LEAVE_LABEL: Record<string, string> = { PN: "Phép năm", PB: "Phép bệnh", VR: "Việc riêng", TS: "Phép thai sản", PC: "Phép cưới", PT: "Phép tang", TNLD: "Tai nạn LĐ" };
 
 /* ---------------- Duyệt đơn ---------------- */
@@ -86,7 +86,7 @@ export function MobileApprovals({ go }: { go: Go }) {
 }
 
 /* ---------------- Phiếu lương ---------------- */
-export function MobilePayslip() {
+export function MobilePayslip({ onBack }: { onBack?: () => void } = {}) {
   const [period, setPeriod] = useState(currentPeriod);
   const { data } = useQuery(() => fetchMySalary(period), [period]);
   const row = data?.data ?? null;
@@ -126,7 +126,7 @@ export function MobilePayslip() {
 
   return (
     <div className="flex h-full flex-col">
-      <MHeader title="Phiếu lương" right={<input aria-label="Chọn kỳ lương" type="month" value={period} max={currentPeriod()} onChange={(e) => setPeriod(e.target.value)} className={`${mono} max-w-[138px] rounded-[10px] border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-[13px] font-semibold`} />} />
+      <MHeader title="Phiếu lương" onBack={onBack} right={<input aria-label="Chọn kỳ lương" type="month" value={period} max={currentPeriod()} onChange={(e) => setPeriod(e.target.value)} className={`${mono} max-w-[138px] rounded-[10px] border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-[13px] font-semibold`} />} />
       <MBody>
         {!s ? (
           <MCard className="p-8 text-center text-[12.5px] text-[var(--color-text-muted)]">Chưa có phiếu lương kỳ này.</MCard>
@@ -323,16 +323,21 @@ function relTime(at: string): string {
   return d === 1 ? "Hôm qua" : `${d} ngày trước`;
 }
 
-export function MobileNotifications({ go }: { go: Go }) {
-  const { data } = useQuery(() => fetchNotifications(), []);
+export type NotifActions = Partial<Record<ApiNotification["kind"], () => void>>;
+
+export function MobileNotifications({ onBack, actions = {} }: { onBack: () => void; actions?: NotifActions }) {
+  const { data, isLoading } = useQuery(() => fetchNotifications(), []);
   const items = data?.data ?? [];
   const groups = groupNotifs(items);
+  const unread = items.filter((n) => n.unread).length;
 
   return (
     <div className="flex h-full flex-col">
-      <MHeader title="Thông báo" plain onBack={() => go("home")} />
+      <MHeader title="Thông báo" subtitle={unread > 0 ? `${unread} thông báo mới` : undefined} plain onBack={onBack} />
       <MBody>
-        {items.length === 0 ? (
+        {isLoading && !data ? (
+          <div className="flex justify-center py-10 text-[var(--color-text-muted)]"><Loader2 size={20} className="animate-spin" /></div>
+        ) : items.length === 0 ? (
           <MCard className="flex flex-col items-center gap-2 p-8 text-center">
             <Bell size={26} className="text-[var(--color-text-lighter)]" />
             <div className="text-[12.5px] text-[var(--color-text-muted)]">Chưa có thông báo nào.</div>
@@ -345,16 +350,16 @@ export function MobileNotifications({ go }: { go: Go }) {
                 <div className="flex flex-col gap-2">
                   {sec.items.map((n) => {
                     const Icon = NOTIF_ICON[n.kind] ?? Bell;
-                    const clickable = n.kind === "leave_pending";
+                    const action = actions[n.kind];
                     return (
                       <MCard key={n.id} className="flex cursor-default gap-2.5 p-3.5" style={n.unread ? { borderLeft: `3px solid ${NOTIF_FG[n.tone]}` } : undefined}>
                         <div className="flex h-9 w-9 flex-none items-center justify-center rounded-[10px]" style={{ background: NOTIF_BG[n.tone] }}><Icon size={18} style={{ color: NOTIF_FG[n.tone] }} /></div>
-                        <button onClick={clickable ? () => go("approvals") : undefined} className="flex-1 text-left">
+                        <button onClick={action} disabled={!action} className="flex-1 text-left disabled:cursor-default">
                           <div className="text-[13px] font-bold text-[var(--color-text-primary)]">{n.title}</div>
                           <div className="mt-0.5 text-[12px] leading-snug text-[var(--color-text-muted)]">{n.body}</div>
                           <div className="mt-1 text-[11px] text-[var(--color-text-lighter)]">{relTime(n.at)}</div>
                         </button>
-                        {n.unread && <span className="mt-1 h-2 w-2 flex-none rounded-full bg-[var(--color-accent)]" />}
+                        {action ? <ChevronRight size={16} className="mt-2.5 flex-none text-[var(--color-text-lighter)]" /> : n.unread && <span className="mt-1 h-2 w-2 flex-none rounded-full bg-[var(--color-accent)]" />}
                       </MCard>
                     );
                   })}
@@ -369,27 +374,37 @@ export function MobileNotifications({ go }: { go: Go }) {
   );
 }
 
+/** Nút chuông có chấm/badge số thông báo mới — đặt ở góc phải header. */
+export function MobileBellButton({ onClick, unread }: { onClick: () => void; unread: number }) {
+  return (
+    <button onClick={onClick} aria-label="Thông báo" className="relative flex h-9 w-9 items-center justify-center rounded-[11px] bg-[var(--color-page-bg)] text-[var(--color-text-secondary)]">
+      <Bell size={19} />
+      {unread > 0 && <span className="absolute -right-1 -top-1 flex min-w-[17px] items-center justify-center rounded-full bg-[var(--color-danger)] px-1 text-[9.5px] font-bold leading-[17px] text-white">{unread > 99 ? "99+" : unread}</span>}
+    </button>
+  );
+}
+
 /* ---------------- Cá nhân ---------------- */
-export function MobileProfile({ go }: { go: Go }) {
-  const { user, logout } = useAuth();
-  const isManager = user?.role === "super" || user?.role === "hr" || user?.role === "lead";
-  const rows: { icon: typeof UserIcon; label: string; onClick?: () => void }[] = [
-    { icon: Target, label: "KPI cá nhân", onClick: () => go("kpi") },
-    ...(isManager ? [{ icon: Check, label: "Duyệt đơn", onClick: () => go("approvals") }] : []),
-    { icon: Bell, label: "Thông báo", onClick: () => go("notifications") },
-    { icon: Shield, label: "Đổi mật khẩu" },
-  ];
+export type ProfileMenuItem = { icon: typeof UserIcon; label: string; onClick: () => void; badge?: number };
+
+/**
+ * Màn "Cá nhân" dùng chung cho mọi vai trò trên mobile: thông tin tài khoản,
+ * menu tắt, đổi mật khẩu (thật, gọi /auth/change-password) và đăng xuất.
+ */
+export function MobileProfile({ menu }: { menu: ProfileMenuItem[] }) {
+  const { user, roleMeta, logout } = useAuth();
+  const [showPassword, setShowPassword] = useState(false);
 
   return (
     <div className="flex h-full flex-col">
-      <MHeader title="Cá nhân" />
+      <MHeader title="Cá nhân" subtitle="Tài khoản & cài đặt" />
       <MBody>
         <div className="flex flex-col gap-3.5">
           <MCard className="flex items-center gap-3.5 p-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-[18px] bg-[var(--color-navy)] text-[22px] font-bold text-white">{getInitials(user?.name ?? "")}</div>
+            <div className="flex h-16 w-16 flex-none items-center justify-center rounded-[18px] bg-[var(--color-navy)] text-[22px] font-bold text-white">{getInitials(user?.name ?? "")}</div>
             <div className="min-w-0">
               <div className="truncate text-[17px] font-extrabold">{user?.name ?? "Nhân viên"}</div>
-              <div className="mt-0.5"><MBadge tone="accent">{ROLE_LABEL[user?.role ?? "staff"] ?? user?.role}</MBadge></div>
+              <div className="mt-0.5"><MBadge tone="accent">{roleMeta?.label ?? ROLE_LABEL[user?.role ?? "staff"] ?? user?.role}</MBadge></div>
             </div>
           </MCard>
 
@@ -399,21 +414,78 @@ export function MobileProfile({ go }: { go: Go }) {
             <InfoRow icon={<UserIcon size={17} className="text-[var(--color-text-lighter)]" />} label="Mã nhân viên" value={user?.code || (user?.employeeId ? `#${user.employeeId}` : "—")} last />
           </MCard>
 
+          {menu.length > 0 && (
+            <MCard className="px-4">
+              {menu.map((r, i) => (
+                <button key={r.label} onClick={r.onClick} className={`flex w-full items-center gap-3 py-3.5 text-left ${i < menu.length - 1 ? "border-b border-[var(--color-border-light)]" : ""}`}>
+                  <r.icon size={18} className="text-[var(--color-text-secondary)]" />
+                  <span className="flex-1 text-[13.5px] font-medium text-[var(--color-text-secondary)]">{r.label}</span>
+                  {r.badge ? <span className="flex min-w-5 items-center justify-center rounded-full bg-[var(--color-danger)] px-1.5 text-[10px] font-bold leading-5 text-white">{r.badge > 99 ? "99+" : r.badge}</span> : null}
+                  <ChevronRight size={16} className="text-[var(--color-text-lighter)]" />
+                </button>
+              ))}
+            </MCard>
+          )}
+
           <MCard className="px-4">
-            {rows.map((r, i) => (
-              <button key={r.label} onClick={r.onClick} className={`flex w-full items-center gap-3 py-3.5 text-left ${i < rows.length - 1 ? "border-b border-[var(--color-border-light)]" : ""}`}>
-                <r.icon size={18} className="text-[var(--color-text-secondary)]" />
-                <span className="flex-1 text-[13.5px] font-medium text-[var(--color-text-secondary)]">{r.label}</span>
-                <ChevronRight size={16} className="text-[var(--color-text-lighter)]" />
-              </button>
-            ))}
+            <div className="flex items-center gap-2 pb-1 pt-3.5 text-[12px] font-bold uppercase tracking-wide text-[var(--color-text-lighter)]"><KeyRound size={14} /> Bảo mật</div>
+            <button onClick={() => setShowPassword((v) => !v)} className="flex w-full items-center gap-3 py-3.5 text-left">
+              <Shield size={18} className="text-[var(--color-text-secondary)]" />
+              <span className="flex-1 text-[13.5px] font-medium text-[var(--color-text-secondary)]">Đổi mật khẩu</span>
+              <ChevronRight size={16} className={`text-[var(--color-text-lighter)] transition-transform ${showPassword ? "rotate-90" : ""}`} />
+            </button>
+            {showPassword && <ChangePasswordForm onDone={() => setShowPassword(false)} />}
           </MCard>
 
-          <MButton tone="ghost" className="text-[var(--color-danger)]" onClick={() => logout()}><LogOut size={18} /> Đăng xuất</MButton>
+          <MButton tone="ghost" className="text-[var(--color-danger)]" onClick={() => { if (window.confirm("Đăng xuất khỏi ứng dụng?")) logout(); }}><LogOut size={18} /> Đăng xuất</MButton>
           <div className="pt-1 text-center text-[11px] text-[var(--color-text-lighter)]">© 2026 Cơ khí Tiến Huy · Nội bộ</div>
         </div>
       </MBody>
     </div>
+  );
+}
+
+/** Kiểm tra mật khẩu mới trước khi gửi — trả về thông báo lỗi hoặc null. */
+export function passwordFormError(current: string, next: string, confirm: string): string | null {
+  if (!current) return "Nhập mật khẩu hiện tại.";
+  if (next.length < 8) return "Mật khẩu mới phải có ít nhất 8 ký tự.";
+  if (next === current) return "Mật khẩu mới phải khác mật khẩu hiện tại.";
+  if (next !== confirm) return "Xác nhận mật khẩu chưa khớp.";
+  return null;
+}
+
+function ChangePasswordForm({ onDone }: { onDone: () => void }) {
+  const { changePassword } = useAuth();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const err = passwordFormError(current, next, confirm);
+    if (err) { setMessage({ ok: false, text: err }); return; }
+    setSaving(true); setMessage(null);
+    const result = await changePassword(current, next);
+    setSaving(false);
+    if (!result.success) { setMessage({ ok: false, text: result.message ?? "Không đổi được mật khẩu." }); return; }
+    setCurrent(""); setNext(""); setConfirm("");
+    setMessage({ ok: true, text: "Đã đổi mật khẩu thành công." });
+    window.setTimeout(onDone, 1500);
+  }
+
+  const input = "h-11 w-full rounded-[10px] border border-[var(--color-border)] bg-white px-3 text-[14px] outline-none focus:border-[var(--color-accent)]";
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-2 border-t border-[var(--color-border-light)] pb-4 pt-3">
+      <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} placeholder="Mật khẩu hiện tại" className={input} />
+      <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} placeholder="Mật khẩu mới (tối thiểu 8 ký tự)" className={input} />
+      <input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="Nhập lại mật khẩu mới" className={input} />
+      {message && <div className={`text-[12px] ${message.ok ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"}`}>{message.text}</div>}
+      <button disabled={saving} className="flex h-11 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--color-accent)] text-[13.5px] font-semibold text-white disabled:opacity-50">
+        {saving && <Loader2 size={16} className="animate-spin" />} Lưu mật khẩu mới
+      </button>
+    </form>
   );
 }
 
