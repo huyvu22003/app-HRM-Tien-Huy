@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { House, Fingerprint, CalendarDays, Wallet, User as UserIcon } from "lucide-react";
+import { House, Fingerprint, CalendarDays, Wallet, User as UserIcon, Target, Check, Bell } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { type Go, type MobileScreen } from "./nav";
 import { MobileHome } from "./home";
@@ -35,6 +35,8 @@ export function MobileApp() {
   const [screen, setScreen] = useState<MobileScreen>("home");
   const { data: notificationData } = useQuery(() => fetchNotifications(), [user?.role]);
   const pendingLeaveCount = notificationData?.pendingLeaveCount ?? 0;
+  const unread = notificationData?.unread ?? 0;
+  const isManager = user?.role === "super" || user?.role === "lead";
   if (user?.role === "hr") return <HrMobileApp />;
   if (user?.role === "director") return <HrMobileApp mode="director" />;
   const go: Go = (s) => setScreen(s);
@@ -51,8 +53,14 @@ export function MobileApp() {
       case "approvals": return <MobileApprovals go={go} />;
       case "report": return <MobileReport go={go} />;
       case "kpi": return <MobileKpi />;
-      case "notifications": return <MobileNotifications go={go} />;
-      case "profile": return <MobileProfile go={go} />;
+      case "notifications": return <MobileNotifications onBack={() => go("home")} actions={{ leave_pending: () => go("approvals") }} />;
+      case "profile": return (
+        <MobileProfile menu={[
+          { icon: Target, label: "KPI cá nhân", onClick: () => go("kpi") },
+          ...(isManager ? [{ icon: Check, label: "Duyệt đơn", onClick: () => go("approvals"), badge: pendingLeaveCount }] : []),
+          { icon: Bell, label: "Thông báo", onClick: () => go("notifications"), badge: unread },
+        ]} />
+      );
       default: return <MobileHome go={go} />;
     }
   }

@@ -4,44 +4,66 @@ import { LeaveMonthStats } from "@/components/leave/leave-month-stats";
 import { MaternityLeaveInfo } from "@/components/leave/maternity-leave";
 import { useMemo, useState } from "react";
 import {
-  AlertTriangle, Check, CheckCircle2, ClipboardCheck, Clock3, LayoutDashboard,
-  Loader2, Plus, RotateCcw, Search, ShieldCheck, UserCog, Users, Wallet, X,
+  AlarmClock, AlertTriangle, BarChart3, CalendarDays, Cake, FileWarning, LogOut, Bell, Check, CheckCircle2, ChevronRight, ClipboardCheck, Clock3, LayoutDashboard,
+  Loader2, Plus, RotateCcw, Search, ShieldCheck, User as UserIcon, UserCog, Users, Wallet, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useQuery } from "@/lib/hooks";
 import {
-  createAccount, fetchAccounts, fetchAllEmployees, fetchCheckins, fetchLeaveRequests, fetchNotifications,
+  createAccount, fetchAccounts, fetchAllEmployees, fetchDashboard, fetchCheckins, fetchLeaveRequests, fetchNotifications,
   resetAccountPassword, updateLeaveRequest, type ApiAccount, type ApiLeaveRequest,
 } from "@/lib/api";
 import { MBody, MBadge, MCard, MHeader, mono } from "./primitives";
-import { MobilePayslip } from "./more";
+import { MobileBellButton, MobileNotifications, MobilePayslip, MobileProfile, type ProfileMenuItem } from "./more";
+import { currentPeriod, todayLabel } from "./nav";
+import { fmtInt, fmtMoney, fmtNum, shortPeriod } from "@/components/dashboard/charts";
+import { DashboardScreen } from "@/components/screens/dashboard-screen";
 
-type HrTab = "overview" | "employees" | "attendance" | "approvals" | "accounts" | "salary";
-type ManagementMobileMode = "hr" | "director";
+type HrTab = "overview" | "dashboard" | "employees" | "attendance" | "approvals" | "accounts" | "profile";
+type SubScreen = null | "notifications" | "salary" | "dashboard";
+export type ManagementMobileMode = "hr" | "director";
 const today = () => new Date().toISOString().slice(0, 10);
 
-function Overview({ mode }: { mode: ManagementMobileMode }) {
-  const { data: employees } = useQuery(() => fetchAllEmployees(), []);
-  const { data: checkins } = useQuery(() => fetchCheckins(today()), []);
+function Overview({ mode, right, onOpenDashboard, onOpenApprovals }: { mode: ManagementMobileMode; right?: React.ReactNode; onOpenDashboard: () => void; onOpenApprovals: () => void }) {
+  const { data: dash, isLoading } = useQuery(() => fetchDashboard(currentPeriod()), []);
   const { data: leaves } = useQuery(() => fetchLeaveRequests(), []);
   const { data: accounts } = useQuery(() => mode === "hr" ? fetchAccounts() : Promise.resolve({ accounts: [], employeesWithoutAccount: [] }), [mode]);
-  const active = (employees?.data ?? []).filter((e) => e.status === "Đang làm việc").length;
-  const present = (checkins?.data ?? []).filter((c) => c.time_in).length;
   const pending = (leaves?.data ?? []).filter((l) => l.can_approve && l.approval_step).length;
   const noAccount = accounts?.employeesWithoutAccount.length ?? 0;
-  const stats = [
-    ["Đang làm việc", active, Users, "var(--color-accent)"],
-    ["Có mặt hôm nay", present, Clock3, "var(--color-success)"],
-    ["Đơn chờ duyệt", pending, ClipboardCheck, "var(--color-warning)"],
-    ["Chưa có tài khoản", noAccount, UserCog, "var(--color-danger)"],
-  ] as const;
-  return <div className="flex h-full flex-col"><MHeader title={mode === "director" ? "Giám đốc Mobile" : "HR Mobile"} subtitle="Tổng quan vận hành hôm nay" /><MBody>
-    <div className="grid grid-cols-2 gap-3">{stats.map(([label, value, Icon, color]) => <MCard key={label} className="p-4"><Icon size={20} style={{ color }} /><div className={`${mono} mt-2 text-[25px] font-bold`}>{value}</div><div className="text-[11.5px] text-[var(--color-text-muted)]">{label}</div></MCard>)}</div>
+  const w = dash?.workforce;
+  const c = dash?.checkin;
+  const payroll = dash?.payroll?.available ? [...dash.payroll.trend].reverse().find((p) => p.people > 0) ?? null : null;
+  const stats: Array<{ label: string; value: string; sub?: string; Icon: typeof Users; color: string }> = [
+    { label: "Đang làm việc", value: w ? fmtInt(w.active) : "—", sub: w ? `${w.headcount_change >= 0 ? "+" : "−"}${Math.abs(w.headcount_change)} so với tháng trước` : undefined, Icon: Users, color: "var(--color-accent)" },
+    { label: "Có mặt hôm nay", value: c?.available ? fmtInt(c.today.checked_in) : "—", sub: c?.available && c.active ? `${fmtNum((c.today.checked_in / c.active) * 100, 0)}% nhân sự` : "Chưa áp dụng chấm công", Icon: Clock3, color: "var(--color-success)" },
+    { label: `Đi trễ (sau ${c?.work_start ?? "07:30"})`, value: c?.available ? fmtInt(c.today.late) : "—", sub: c?.available ? `Tháng này ${fmtNum(c.month.late_rate, 1)}% lượt` : undefined, Icon: AlarmClock, color: "var(--color-warning)" },
+    { label: "Nghỉ phép hôm nay", value: dash?.leave.available ? fmtInt(dash.leave.on_leave_today) : "—", sub: `${pending} đơn chờ bạn duyệt`, Icon: CalendarDays, color: "var(--color-maternity)" },
+  ];
+  const alerts: Array<{ tone: "warning" | "danger" | "accent"; Icon: typeof Users; text: string; onClick?: () => void }> = [];
+  if (pending > 0) alerts.push({ tone: "warning", Icon: ClipboardCheck, text: `${pending} đơn nghỉ đang chờ bạn duyệt`, onClick: onOpenApprovals });
+  if (w && w.alerts.contracts_expiring.length > 0) alerts.push({ tone: "warning", Icon: FileWarning, text: `${w.alerts.contracts_expiring.length} hợp đồng hết hạn trong 30 ngày` });
+  if (w && w.alerts.contracts_expired > 0) alerts.push({ tone: "danger", Icon: FileWarning, text: `${w.alerts.contracts_expired} hợp đồng đã quá hạn` });
+  if (w && w.alerts.resign_pending.length > 0) alerts.push({ tone: "danger", Icon: LogOut, text: `${w.alerts.resign_pending.length} nhân sự đang chờ nghỉ việc` });
+  if (noAccount > 0) alerts.push({ tone: "danger", Icon: AlertTriangle, text: `${noAccount} hồ sơ chưa có tài khoản` });
+  if (w && w.alerts.birthdays.length > 0) alerts.push({ tone: "accent", Icon: Cake, text: `Sinh nhật tháng này: ${w.alerts.birthdays.slice(0, 3).map((p) => p.name).join(", ")}${w.alerts.birthdays.length > 3 ? ` +${w.alerts.birthdays.length - 3}` : ""}` });
+  const toneBg = { warning: "bg-[var(--color-warning-bg)]", danger: "bg-[var(--color-danger-bg)]", accent: "bg-[#e8f0fb]" } as const;
+  const toneFg = { warning: "text-[var(--color-warning)]", danger: "text-[var(--color-danger)]", accent: "text-[var(--color-accent)]" } as const;
+
+  return <div className="flex h-full flex-col"><MHeader title={mode === "director" ? "Giám đốc Mobile" : "HR Mobile"} subtitle={todayLabel()} right={right} /><MBody>
+    {isLoading && !dash ? <div className="flex justify-center py-6 text-[var(--color-text-muted)]"><Loader2 size={20} className="animate-spin" /></div> : null}
+    <div className="grid grid-cols-2 gap-3">{stats.map(({ label, value, sub, Icon, color }) => <MCard key={label} className="min-w-0 p-4"><Icon size={20} style={{ color }} /><div className={`${mono} mt-2 text-[25px] font-bold`}>{value}</div><div className="truncate text-[11.5px] font-semibold text-[var(--color-text-secondary)]">{label}</div>{sub && <div className="truncate text-[10.5px] text-[var(--color-text-muted)]">{sub}</div>}</MCard>)}</div>
+    {w && <MCard className="mt-3 grid grid-cols-3 divide-x divide-[var(--color-border-light)] p-3 text-center">
+      <div><div className={`${mono} text-[17px] font-bold text-[var(--color-success)]`}>+{w.hires_month}</div><div className="text-[10.5px] text-[var(--color-text-muted)]">Tuyển mới tháng</div></div>
+      <div><div className={`${mono} text-[17px] font-bold text-[#f47230]`}>−{w.exits_month}</div><div className="text-[10.5px] text-[var(--color-text-muted)]">Nghỉ việc tháng</div></div>
+      <div><div className={`${mono} text-[17px] font-bold`}>{fmtNum(w.turnover_12m, 1)}%</div><div className="text-[10.5px] text-[var(--color-text-muted)]">Nghỉ việc 12 tháng</div></div>
+    </MCard>}
+    {payroll && <MCard className="mt-3 flex items-center gap-3 p-4"><Wallet size={20} className="text-[var(--color-accent)]" /><div className="min-w-0 flex-1"><div className="text-[11.5px] text-[var(--color-text-muted)]">Quỹ lương {shortPeriod(payroll.period)} · {payroll.people} người</div><div className={`${mono} text-[18px] font-bold`}>{fmtMoney(payroll.gross)}</div></div></MCard>}
+    <button onClick={onOpenDashboard} className="mt-3 flex w-full items-center gap-3 rounded-[16px] bg-[var(--color-accent)] p-4 text-left text-white"><BarChart3 size={22} /><div className="flex-1"><div className="text-[13.5px] font-bold">Xem Dashboard đầy đủ</div><div className="text-[11.5px] opacity-85">Biểu đồ nhân sự, chấm công, nghỉ phép, lương, KPI</div></div><ChevronRight size={18} /></button>
     <MCard className="mt-4 p-4"><div className="text-[13.5px] font-bold">Cần xử lý</div><div className="mt-3 flex flex-col gap-2">
-      {pending > 0 && <div className="flex items-center gap-2 rounded-[10px] bg-[var(--color-warning-bg)] p-3 text-[12px]"><ClipboardCheck size={17} className="text-[var(--color-warning)]" /> {pending} đơn nghỉ đang chờ duyệt.</div>}
-      {noAccount > 0 && <div className="flex items-center gap-2 rounded-[10px] bg-[var(--color-danger-bg)] p-3 text-[12px]"><AlertTriangle size={17} className="text-[var(--color-danger)]" /> {noAccount} hồ sơ chưa có tài khoản.</div>}
-      {pending === 0 && noAccount === 0 && <div className="flex items-center gap-2 py-2 text-[12px] text-[var(--color-text-muted)]"><CheckCircle2 size={17} className="text-[var(--color-success)]" /> Không có cảnh báo quan trọng.</div>}
+      {alerts.map((a) => <button key={a.text} onClick={a.onClick} disabled={!a.onClick} className={cn("flex items-center gap-2 rounded-[10px] p-3 text-left text-[12px]", toneBg[a.tone])}><a.Icon size={17} className={cn("flex-none", toneFg[a.tone])} /><span className="flex-1">{a.text}</span>{a.onClick && <ChevronRight size={15} className="text-[var(--color-text-lighter)]" />}</button>)}
+      {alerts.length === 0 && <div className="flex items-center gap-2 py-2 text-[12px] text-[var(--color-text-muted)]"><CheckCircle2 size={17} className="text-[var(--color-success)]" /> Không có cảnh báo quan trọng.</div>}
     </div></MCard>
+    {c?.available && c.late_today.length > 0 && <MCard className="mt-4 p-4"><div className="mb-2 text-[13.5px] font-bold">Đi trễ hôm nay</div><div className="divide-y divide-[var(--color-border-light)]">{c.late_today.slice(0, 8).map((p) => <div key={p.id} className="flex items-center justify-between py-2 text-[12px]"><div className="min-w-0"><div className="truncate font-semibold">{p.name}</div><div className="text-[11px] text-[var(--color-text-muted)]">{p.code} · vào {p.time_in.slice(0, 5)}</div></div><MBadge tone="warning">Trễ {p.minutes} phút</MBadge></div>)}</div>{c.late_today.length > 8 && <div className="mt-1 text-[11px] text-[var(--color-text-muted)]">+{c.late_today.length - 8} người khác — xem Dashboard</div>}</MCard>}
   </MBody></div>;
 }
 
@@ -101,16 +123,64 @@ function Accounts() {
 }
 
 const TABS: { key: HrTab; label: string; icon: typeof Users }[] = [
-  { key: "overview", label: "Tổng quan", icon: LayoutDashboard }, { key: "employees", label: "Nhân sự", icon: Users },
-  { key: "attendance", label: "Chấm công", icon: Clock3 }, { key: "approvals", label: "Duyệt", icon: ClipboardCheck },
-  { key: "accounts", label: "Tài khoản", icon: UserCog }, { key: "salary", label: "Lương tôi", icon: Wallet },
+  { key: "overview", label: "Tổng quan", icon: LayoutDashboard }, { key: "dashboard", label: "Dashboard", icon: BarChart3 },
+  { key: "employees", label: "Nhân sự", icon: Users }, { key: "attendance", label: "Chấm công", icon: Clock3 },
+  { key: "approvals", label: "Duyệt", icon: ClipboardCheck }, { key: "accounts", label: "TK NV", icon: UserCog },
+  { key: "profile", label: "Cá nhân", icon: UserIcon },
 ];
+
+/** Tab hiển thị theo vai trò. HR: Dashboard mở từ Tổng quan để giữ thanh tab gọn. */
+export function managementTabs(mode: ManagementMobileMode): HrTab[] {
+  return mode === "director"
+    ? ["overview", "dashboard", "employees", "attendance", "approvals", "profile"]
+    : ["overview", "employees", "attendance", "approvals", "accounts", "profile"];
+}
+
+/** Dashboard HR/BGĐ đầy đủ (dùng lại màn PC, đã responsive) + chọn kỳ. */
+function MobileDashboard({ onBack, right }: { onBack?: () => void; right?: React.ReactNode }) {
+  const [period, setPeriod] = useState(currentPeriod);
+  const options = useMemo(() => recentPeriods(currentPeriod(), 12), []);
+  return <div className="flex h-full flex-col"><MHeader title="Dashboard" subtitle="Biến động nhân sự" onBack={onBack} right={<div className="flex items-center gap-2"><select aria-label="Chọn kỳ" value={period} onChange={(e) => setPeriod(e.target.value)} className={`${mono} h-9 rounded-[10px] border border-[var(--color-border)] bg-white px-2 text-[13px] font-semibold`}>{options.map((p) => <option key={p} value={p}>T{Number(p.slice(5))}/{p.slice(0, 4)}</option>)}</select>{right}</div>} /><MBody><DashboardScreen period={period} /></MBody></div>;
+}
+
+/** N kỳ YYYY-MM gần nhất, mới nhất trước. */
+export function recentPeriods(from: string, n: number): string[] {
+  const [y, m] = from.split("-").map(Number);
+  return Array.from({ length: n }, (_, i) => { const d = new Date(Date.UTC(y, m - 1 - i, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`; });
+}
 
 export function HrMobileApp({ mode = "hr" }: { mode?: ManagementMobileMode }) {
   const [tab, setTab] = useState<HrTab>("overview");
-  const { data: notificationData } = useQuery(() => fetchNotifications(), [mode]);
+  const [sub, setSub] = useState<SubScreen>(null);
+  const { data: notificationData } = useQuery(() => fetchNotifications(), [mode, tab, sub]);
   const pendingLeaveCount = notificationData?.pendingLeaveCount ?? 0;
-  const tabs = mode === "director" ? TABS.filter((item) => item.key !== "accounts" && item.key !== "salary") : TABS;
-  const content = tab === "overview" ? <Overview mode={mode} /> : tab === "employees" ? <Employees /> : tab === "attendance" ? <Attendance /> : tab === "approvals" ? <Approvals /> : tab === "salary" ? <MobilePayslip /> : <Accounts />;
-  return <div className="flex h-[100dvh] flex-col overflow-hidden bg-[var(--color-page-bg)]"><div key={tab} className="flex min-h-0 flex-1 flex-col">{content}</div><nav className="flex flex-none border-t border-[var(--color-border)] bg-white/95 px-1 pt-2" style={{ paddingBottom: "calc(env(safe-area-inset-bottom,0px) + 8px)" }}>{tabs.map((item) => { const active = item.key === tab; return <button key={item.key} onClick={() => setTab(item.key)} className="relative flex flex-1 flex-col items-center gap-1 py-1"><item.icon size={21} className={cn(active ? "text-[var(--color-accent)]" : "text-[var(--color-text-lighter)]")} />{item.key === "approvals" && pendingLeaveCount > 0 && <span className="absolute left-1/2 top-0 ml-2 flex min-w-4 items-center justify-center rounded-full bg-[var(--color-danger)] px-1 text-[9px] font-bold text-white">{pendingLeaveCount > 99 ? "99+" : pendingLeaveCount}</span>}<span className={cn("text-[9.5px] font-semibold", active ? "text-[var(--color-accent)]" : "text-[var(--color-text-lighter)]")}>{item.label}</span></button>; })}</nav></div>;
+  const unread = notificationData?.unread ?? 0;
+  const keys = managementTabs(mode);
+  const tabs = TABS.filter((item) => keys.includes(item.key));
+  const openTab = (key: HrTab) => { setSub(null); setTab(key); };
+  const bell = <MobileBellButton unread={unread} onClick={() => setSub("notifications")} />;
+
+  if (sub === "notifications") {
+    return <Screen><MobileNotifications onBack={() => setSub(null)} actions={{ leave_pending: () => openTab("approvals") }} /></Screen>;
+  }
+  if (sub === "salary") return <Screen><MobilePayslip onBack={() => setSub(null)} /></Screen>;
+  if (sub === "dashboard") return <Screen><MobileDashboard onBack={() => setSub(null)} /></Screen>;
+
+  const profileMenu: ProfileMenuItem[] = [
+    { icon: Bell, label: "Thông báo", onClick: () => setSub("notifications"), badge: unread },
+    { icon: ClipboardCheck, label: "Duyệt nghỉ phép", onClick: () => openTab("approvals"), badge: pendingLeaveCount },
+    ...(mode === "hr" ? [
+      { icon: BarChart3, label: "Dashboard nhân sự", onClick: () => setSub("dashboard") },
+      { icon: Wallet, label: "Phiếu lương của tôi", onClick: () => setSub("salary") },
+    ] : []),
+  ];
+  const content = tab === "overview" ? <Overview mode={mode} right={bell} onOpenDashboard={() => (mode === "director" ? openTab("dashboard") : setSub("dashboard"))} onOpenApprovals={() => openTab("approvals")} />
+    : tab === "dashboard" ? <MobileDashboard right={bell} />
+    : tab === "employees" ? <Employees /> : tab === "attendance" ? <Attendance /> : tab === "approvals" ? <Approvals />
+    : tab === "profile" ? <MobileProfile menu={profileMenu} /> : <Accounts />;
+  return <Screen><div key={tab} className="flex min-h-0 flex-1 flex-col">{content}</div><nav className="flex flex-none border-t border-[var(--color-border)] bg-white/95 px-1 pt-2" style={{ paddingBottom: "calc(env(safe-area-inset-bottom,0px) + 8px)" }}>{tabs.map((item) => { const active = item.key === tab; const badge = item.key === "approvals" ? pendingLeaveCount : item.key === "profile" ? unread : 0; return <button key={item.key} onClick={() => openTab(item.key)} className="relative flex min-w-0 flex-1 flex-col items-center gap-1 py-1"><item.icon size={21} className={cn(active ? "text-[var(--color-accent)]" : "text-[var(--color-text-lighter)]")} />{badge > 0 && <span className="absolute left-1/2 top-0 ml-2 flex min-w-4 items-center justify-center rounded-full bg-[var(--color-danger)] px-1 text-[9px] font-bold text-white">{badge > 99 ? "99+" : badge}</span>}<span className={cn("truncate text-[9.5px] font-semibold", active ? "text-[var(--color-accent)]" : "text-[var(--color-text-lighter)]")}>{item.label}</span></button>; })}</nav></Screen>;
+}
+
+function Screen({ children }: { children: React.ReactNode }) {
+  return <div className="flex h-[100dvh] flex-col overflow-hidden bg-[var(--color-page-bg)]">{children}</div>;
 }
