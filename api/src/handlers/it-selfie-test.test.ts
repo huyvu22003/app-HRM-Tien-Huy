@@ -68,8 +68,10 @@ describe('isolated IT selfie mode', () => {
     expect(vietnamTestStamp(new Date('2026-12-05T18:30:10Z'))).toEqual({ date: '2026-12-06', time: '01:30:10' });
   });
   it('rejects non-finite, out-of-range GPS, fake scores and malformed images', () => {
-    for (const patch of [{ lat: NaN }, { lat: 91 }, { lng: -181 }, { faceLive: Infinity }, { faceReal: 2 }, { faceSimilarity: 0.2 }, { blinkVerified: false }]) expect(validateTestInput({ ...valid, ...patch })).not.toBeNull();
+    for (const patch of [{ lat: NaN }, { lat: 91 }, { lng: -181 }, { faceLive: Infinity }, { faceReal: 2 }, { faceSimilarity: -0.2 }]) expect(validateTestInput({ ...valid, ...patch })).not.toBeNull();
     expect(validateTestInput(valid)).toBeNull();
+    // Ảnh không tính được điểm vẫn được lưu để đối chiếu sau.
+    expect(validateTestInput({ ...valid, faceSimilarity: undefined, faceReal: undefined, faceLive: undefined })).toBeNull();
     expect(decodeTestPhoto(image)).not.toBeNull();
     expect(decodeTestPhoto('data:image/jpeg;base64,YWJjZA==')).toBeNull();
     expect(decodeTestPhoto('data:text/html;base64,YWJjZA==')).toBeNull();

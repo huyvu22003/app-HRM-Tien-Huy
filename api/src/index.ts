@@ -5,7 +5,7 @@ import { error, parseIdFromPath } from "./utils";
 import { ensureSchema } from "./migrate";
 
 import { login, logout, me, changePassword } from "./handlers/auth";
-import { listAccounts, createAccount, createSpecialAccount, updateAccount, resetAccountPassword, syncEmployeeAccounts } from "./handlers/accounts";
+import { listAccounts, createAccount, createSpecialAccount, updateAccount, resetAccountPassword, syncEmployeeAccounts, unbindAccountDevice } from "./handlers/accounts";
 import { listEmployees, getEmployee, createEmployee, updateEmployee, deleteEmployee, importEmployees } from "./handlers/employees";
 import {
   listDepartments,
@@ -14,7 +14,7 @@ import {
   deleteDepartment,
 } from "./handlers/departments";
 import { listAttendance, updateAttendance, importAttendance, listAttendancePeriods, listLeaveSuggestions, applyLeaveToAttendance, listCheckupSuggestions, applyCheckupToAttendance } from "./handlers/attendance";
-import { getTodayCheckin, saveCheckin, serveCheckinPhoto, listCheckins } from "./handlers/checkin";
+import { getTodayCheckin, saveCheckin, serveCheckinPhoto, listCheckins, reviewCheckin } from "./handlers/checkin";
 import { uploadItTestReference, listItSelfieTests, deleteItSelfieTests } from './handlers/it-selfie-test';
 import { getNotifications } from "./handlers/notifications";
 import { getDashboard } from "./handlers/dashboard";
@@ -88,6 +88,8 @@ const AUTHZ: { m: string; re: RegExp; roles: readonly string[] }[] = [
   { m: "PUT", re: /^\/api\/permissions$/, roles: R_SUPER },
   { m: "POST", re: /^\/api\/accounts\/sync$/, roles: R_SUPER },
   { m: "POST", re: /^\/api\/accounts\/special$/, roles: R_SUPER },
+  { m: "POST", re: /^\/api\/accounts\/\d+\/unbind-device$/, roles: R_HR }, // gỡ điện thoại chấm công
+  { m: "PUT", re: /^\/api\/checkins\/\d+\/review$/, roles: R_HR }, // HR đối chiếu ảnh chấm công
 ];
 
 // Gác ĐỌC dữ liệu nhạy cảm ở backend (không chỉ ẩn trên giao diện). Route không
@@ -171,6 +173,11 @@ const worker = {
         if (!id) return withCors(error("Thiếu id tài khoản", 400));
         return withCors(await resetAccountPassword(request, env, id, userId));
       }
+      if (method === "POST" && /^\/api\/accounts\/\d+\/unbind-device$/.test(pathname)) {
+        const id = parseIdFromPath(pathname, "/api/accounts/");
+        if (!id) return withCors(error("Thiếu id tài khoản", 400));
+        return withCors(await unbindAccountDevice(request, env, id, userId));
+      }
       if (method === "PUT" && pathname.startsWith("/api/accounts/")) {
         const id = parseIdFromPath(pathname, "/api/accounts/");
         if (!id) return withCors(error("Thiếu id tài khoản", 400));
@@ -248,6 +255,10 @@ const worker = {
       if (method === "GET" && pathname === "/api/attendance/checkup-suggestions") return withCors(await listCheckupSuggestions(request, env));
       if (method === "POST" && pathname === "/api/attendance/apply-checkup") return withCors(await applyCheckupToAttendance(request, env));
       if (method === "GET" && pathname === "/api/checkins") return withCors(await listCheckins(request, env, userId, userRole));
+      if (method === "PUT" && /^\/api\/checkins\/\d+\/review$/.test(pathname)) {
+        const id = Number(pathname.split("/")[3]);
+        return withCors(await reviewCheckin(request, env, id, userId));
+      }
       if (method === 'POST' && pathname === '/api/attendance/checkin/test-reference') return withCors(await uploadItTestReference(request, env, userId));
       if (method === 'GET' && pathname === '/api/attendance/checkin/tests') return withCors(await listItSelfieTests(request, env, userId));
       if (method === 'DELETE' && pathname === '/api/attendance/checkin/tests') return withCors(await deleteItSelfieTests(request, env, userId));

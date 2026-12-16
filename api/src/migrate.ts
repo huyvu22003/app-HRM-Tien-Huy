@@ -454,6 +454,26 @@ const STEPS: { id: string; run: (env: Env) => Promise<void> }[] = [
       await env.DB.exec("CREATE INDEX IF NOT EXISTS idx_prenatal_leave ON prenatal_checkups(leave_request_id)");
     },
   },
+  {
+    // Chấm công "chụp – lưu – đối chiếu sau" + gắn tài khoản với 1 điện thoại.
+    // Chỉ THÊM cột (không sửa dữ liệu cũ, chạy lại an toàn):
+    // - users.device_*: điện thoại được phép chấm công (gắn ở lượt chấm đầu, HR gỡ).
+    // - checkins.face_similarity_out: điểm giống ảnh hồ sơ của ảnh chấm ra
+    //   (face_similarity giữ cho ảnh chấm vào).
+    // - checkins.review_*: HR xác nhận ảnh đúng người / không đúng.
+    id: "036_checkin_photo_device",
+    run: async (env) => {
+      await addColumn(env, "users", "device_id", "TEXT");
+      await addColumn(env, "users", "device_label", "TEXT");
+      await addColumn(env, "users", "device_bound_at", "TEXT");
+      await addColumn(env, "checkins", "face_similarity_out", "REAL");
+      await addColumn(env, "checkins", "device_id", "TEXT");
+      await addColumn(env, "checkins", "review_status", "TEXT");
+      await addColumn(env, "checkins", "review_note", "TEXT");
+      await addColumn(env, "checkins", "reviewed_by", "INTEGER");
+      await addColumn(env, "checkins", "reviewed_at", "TEXT");
+    },
+  },
 ];
 
 /** Áp các bước migrate còn thiếu (một lần cho mỗi isolate). */
