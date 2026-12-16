@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { WORK_START, lateMinutes } from "@/lib/work-time";
-import { Loader2, MapPin, Clock, X, ImageOff, ScanFace, ExternalLink, CheckCircle2 } from "lucide-react";
-import { fetchCheckins, loadCheckinPhoto, type ApiCheckinRecord } from "@/lib/api";
+import { Loader2, MapPin, Clock, X, ImageOff, ScanFace, ExternalLink, CheckCircle2, AlertTriangle, HelpCircle, XCircle } from "lucide-react";
+import { fetchCheckins, loadCheckinPhoto, reviewCheckin, type ApiCheckinRecord, type CheckinFlag } from "@/lib/api";
 import { useQuery } from "@/lib/hooks";
 import { formatDate } from "@/lib/utils";
 import { DateField, vietnamToday } from "@/components/ui/date-field";
@@ -42,23 +42,117 @@ function PhotoThumb({ photoKey, onOpen }: { photoKey: string | null; onOpen: (ur
   return <img src={url} alt="Ảnh chấm công" onClick={() => onOpen(url)} className="h-12 w-12 cursor-pointer rounded-[8px] object-cover ring-1 ring-[var(--color-border)] hover:ring-[var(--color-accent)]" />;
 }
 
+/** Lượt cần HR xem: có ảnh bị gắn cờ và chưa được xác nhận. */
+export function needsReview(r: Pick<ApiCheckinRecord, "flag_in" | "flag_out" | "review_status">): boolean {
+  if (r.review_status) return false;
+  return [r.flag_in, r.flag_out].some((f) => f === "mismatch" || f === "unchecked");
+}
+
+function FlagBadge({ flag, score, label }: { flag: CheckinFlag | null; score: number | null | undefined; label: string }) {
+  if (!flag) return null;
+  const pct = score != null ? ` ${Math.round(score * 100)}%` : "";
+  const map = {
+    match: { cls: "text-[var(--color-success)]", Icon: CheckCircle2, text: `Giống${pct}` },
+    mismatch: { cls: "text-[var(--color-danger)]", Icon: AlertTriangle, text: `Khác ảnh hồ sơ${pct}` },
+    unchecked: { cls: "text-[var(--color-warning)]", Icon: HelpCircle, text: "Máy chưa đối chiếu" },
+  } as const;
+  const m = map[flag];
+  return <span className={`inline-flex items-center gap-1 text-[11.5px] font-semibold ${m.cls}`}><m.Icon size={13} /> {label}: {m.text}</span>;
+}
+
+function ReviewState({ r }: { r: ApiCheckinRecord }) {
+  if (r.review_status === "ok") return <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--color-success)]"><CheckCircle2 size={13} /> HR xác nhận đúng người</span>;
+  if (r.review_status === "rejected") return <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--color-danger)]" title={r.review_note ?? ""}><XCircle size={13} /> HR: không đúng người{r.review_note ? ` — ${r.review_note}` : ""}</span>;
+  if (needsReview(r)) return <span className="rounded-[6px] bg-[var(--color-warning-bg)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--color-warning)]">Cần xem</span>;
+  return null;
+}
+
+/** Hộp so ảnh chấm công với ảnh hồ sơ + nút xác nhận của HR. */
+function ReviewDialog({ r, canReview, onClose, onDone }: { r: ApiCheckinRecord; canReview: boolean; onClose: () => void; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<string | null>(null);
+  async function act(status: "ok" | "rejected" | null) {
+    let note: string | undefined;
+    if (status === "rejected") {
+      note = window.prompt("Lý do không đúng người (ví dụ: người khác chụp hộ, ảnh chụp màn hình…):")?.trim();
+      if (!note) return;
+    }
+    setBusy(true); setErr(null);
+    try { await reviewCheckin(r.id, status, note); onDone(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  }
+  return (
+    <div role="dialog" aria-label="Đối chiếu ảnh chấm công" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+      <div className="w-full max-w-[760px] rounded-[16px] bg-white p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="text-[15px] font-semibold">{r.employee_name} <span className="text-[12px] font-normal text-[var(--color-text-muted)]">· {r.employee_code} · {formatDate(r.date)}</span></div>
+            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1"><FlagBadge flag={r.flag_in} score={r.face_similarity} label="Vào" /><FlagBadge flag={r.flag_out} score={r.face_similarity_out} label="Ra" /></div>
+          </div>
+          <button onClick={onClose} aria-label="Đóng" className="rounded-[8px] p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-page-bg)]"><X size={18} /></button>
+        </div>
+        <div className="mt-4 grid grid-cols-3 gap-3">
+          <Figure label="Ảnh hồ sơ">{r.employee_photo_url ? <img src={r.employee_photo_url} alt="Ảnh hồ sơ" className="h-full w-full object-cover" /> : <ImageOff size={20} className="text-[var(--color-text-lighter)]" />}</Figure>
+          <Figure label={`Ảnh vào ${r.time_in ?? ""}`}><BigPhoto photoKey={r.photo_key} onOpen={setZoom} /></Figure>
+          <Figure label={`Ảnh ra ${r.time_out ?? ""}`}><BigPhoto photoKey={r.photo_out_key} onOpen={setZoom} /></Figure>
+        </div>
+        <div className="mt-3"><ReviewState r={r} />{r.reviewed_at && <span className="ml-2 text-[11px] text-[var(--color-text-lighter)]">bởi {r.reviewed_by_name || r.reviewed_by_phone || "HR"} · {r.reviewed_at}</span>}</div>
+        {err && <div className="mt-2 rounded-[8px] bg-[var(--color-danger-bg)] px-3 py-2 text-[12px] text-[var(--color-danger)]">{err}</div>}
+        {canReview ? (
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            {r.review_status && <button disabled={busy} onClick={() => act(null)} className="h-9 rounded-[8px] border border-[var(--color-border)] px-3 text-[12.5px] disabled:opacity-50">Bỏ xác nhận</button>}
+            <button disabled={busy} onClick={() => act("rejected")} className="h-9 rounded-[8px] bg-[var(--color-danger-bg)] px-3 text-[12.5px] font-semibold text-[var(--color-danger)] disabled:opacity-50">Không đúng người</button>
+            <button disabled={busy} onClick={() => act("ok")} className="flex h-9 items-center gap-1 rounded-[8px] bg-[var(--color-success)] px-4 text-[12.5px] font-semibold text-white disabled:opacity-50">{busy && <Loader2 size={14} className="animate-spin" />} Đúng người</button>
+          </div>
+        ) : <div className="mt-4 text-right text-[11.5px] text-[var(--color-text-muted)]">Chỉ Nhân sự xác nhận đối chiếu.</div>}
+        <div className="mt-3 text-[11px] text-[var(--color-text-lighter)]">Xác nhận chỉ ghi kết quả đối chiếu ảnh, không tự sửa bảng công.</div>
+      </div>
+      {zoom && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-6" onClick={(e) => { e.stopPropagation(); setZoom(null); }}><img src={zoom} alt="Ảnh chấm công" className="max-h-[85vh] rounded-[12px]" /></div>}
+    </div>
+  );
+}
+
+function Figure({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div><div className="flex aspect-[3/4] items-center justify-center overflow-hidden rounded-[10px] bg-[var(--color-page-bg)] ring-1 ring-[var(--color-border)]">{children}</div><div className="mt-1 text-center text-[11.5px] text-[var(--color-text-muted)]">{label}</div></div>;
+}
+
+function BigPhoto({ photoKey, onOpen }: { photoKey: string | null; onOpen: (url: string) => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!photoKey) return;
+    let alive = true; let created: string | null = null;
+    loadCheckinPhoto(photoKey).then((u) => { if (!alive) { if (u) URL.revokeObjectURL(u); return; } created = u; setUrl(u); });
+    return () => { alive = false; if (created) URL.revokeObjectURL(created); };
+  }, [photoKey]);
+  if (!photoKey) return <span className="text-[12px] text-[var(--color-text-lighter)]">Chưa có</span>;
+  if (!url) return <Loader2 size={16} className="animate-spin text-[var(--color-text-lighter)]" />;
+  return <img src={url} alt="Ảnh chấm công" onClick={() => onOpen(url)} className="h-full w-full cursor-zoom-in object-cover" />;
+}
+
 export function CheckinLogScreen() {
   const { user } = useAuth();
   const [testOpen, setTestOpen] = useState(false);
   const canTest = user?.role === 'super' && user.phone === '0937454099';
   const [date, setDate] = useState(todayISO());
   const [zoom, setZoom] = useState<string | null>(null);
-  const { data, isLoading } = useQuery(() => fetchCheckins(date), [date]);
-  const rows: ApiCheckinRecord[] = data?.data ?? [];
+  const { data, isLoading, refetch } = useQuery(() => fetchCheckins(date), [date]);
+  const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const [reviewing, setReviewing] = useState<number | null>(null);
+  const canReview = user?.role === "super" || user?.role === "hr";
+  const allRows: ApiCheckinRecord[] = data?.data ?? [];
+  const flaggedCount = allRows.filter(needsReview).length;
+  const rows = onlyFlagged ? allRows.filter(needsReview) : allRows;
+  const reviewRow = allRows.find((r) => r.id === reviewing) ?? null;
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-[16px] font-semibold text-[var(--color-text-primary)]"><ScanFace size={18} className="text-[var(--color-accent)]" /> Nhật ký chấm công selfie</div>
-          <div className="text-[12.5px] text-[var(--color-text-muted)]">Ảnh khuôn mặt + vị trí GPS để đối chiếu khi có khiếu nại.</div>
+          <div className="text-[12.5px] text-[var(--color-text-muted)]">Ảnh chụp + GPS + giờ máy chủ. Lượt ảnh khác ảnh hồ sơ hoặc máy chưa đối chiếu được gắn cờ <b>Cần xem</b>.</div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setOnlyFlagged((v) => !v)} className={`flex h-9 items-center gap-1.5 rounded-[8px] border px-3 text-[12.5px] font-medium ${onlyFlagged ? "border-[var(--color-warning)] bg-[var(--color-warning-bg)] text-[var(--color-warning)]" : "border-[var(--color-border)] text-[var(--color-text-secondary)]"}`}><AlertTriangle size={14} /> Cần xem ({flaggedCount})</button>
           <label className="text-[12.5px] text-[var(--color-text-muted)]">Ngày:</label>
           <DateField value={date} onChange={(day) => { if (day) setDate(day); }} placeholder="Chọn ngày chấm công" className="h-9 w-40 rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] outline-none focus:border-[var(--color-accent)]" />
         </div>
@@ -70,7 +164,7 @@ export function CheckinLogScreen() {
         {isLoading ? (
           <div className="flex items-center justify-center gap-2 py-14 text-[13px] text-[var(--color-text-muted)]"><Loader2 size={16} className="animate-spin" /> Đang tải…</div>
         ) : rows.length === 0 ? (
-          <div className="py-14 text-center text-[13px] text-[var(--color-text-muted)]">Chưa có lượt chấm công selfie nào ngày {formatDate(date)}.</div>
+          <div className="py-14 text-center text-[13px] text-[var(--color-text-muted)]">{onlyFlagged && allRows.length > 0 ? "Không còn lượt nào cần xem." : `Chưa có lượt chấm công selfie nào ngày ${formatDate(date)}.`}</div>
         ) : (
           <table className="w-full min-w-[820px] text-[13px]">
             <thead>
@@ -79,7 +173,7 @@ export function CheckinLogScreen() {
                 <th className="px-4 py-3 font-medium">Giờ vào</th>
                 <th className="px-4 py-3 font-medium">Giờ ra</th>
                 <th className="px-4 py-3 font-medium">Vị trí</th>
-                <th className="px-4 py-3 font-medium">Xác thực</th>
+                <th className="px-4 py-3 font-medium">Đối chiếu ảnh hồ sơ</th>
                 <th className="px-4 py-3 font-medium">Ảnh vào</th>
                 <th className="px-4 py-3 font-medium">Ảnh ra</th>
               </tr>
@@ -102,12 +196,12 @@ export function CheckinLogScreen() {
                     {r.workplace && <div className="text-[11px] text-[var(--color-text-muted)]">{r.workplace}{r.accuracy != null ? ` · ~${Math.round(r.accuracy)}m` : ""}</div>}
                   </td>
                   <td className="px-4 py-2.5">
-                    {r.face_similarity != null && r.face_real != null && r.face_live != null ? (
-                      <div className="inline-flex flex-col gap-0.5 text-[11.5px] text-[var(--color-success)]">
-                        <span className="inline-flex items-center gap-1 font-semibold"><CheckCircle2 size={13} /> Khớp {Math.round(r.face_similarity * 100)}%</span>
-                        <span>Người thật đã xác nhận</span>
-                      </div>
-                    ) : <span className="text-[var(--color-text-lighter)]">Bản ghi cũ</span>}
+                    <div className="flex flex-col items-start gap-0.5">
+                      <FlagBadge flag={r.flag_in} score={r.face_similarity} label="Vào" />
+                      <FlagBadge flag={r.flag_out} score={r.face_similarity_out} label="Ra" />
+                      <ReviewState r={r} />
+                      <button type="button" onClick={() => setReviewing(r.id)} className="mt-0.5 text-[11.5px] font-medium text-[var(--color-accent)] hover:underline">So với ảnh hồ sơ</button>
+                    </div>
                   </td>
                   <td className="px-4 py-2.5"><PhotoThumb photoKey={r.photo_key} onOpen={setZoom} /></td>
                   <td className="px-4 py-2.5"><PhotoThumb photoKey={r.photo_out_key} onOpen={setZoom} /></td>
@@ -118,6 +212,7 @@ export function CheckinLogScreen() {
         )}
       </div>
 
+      {reviewRow && <ReviewDialog r={reviewRow} canReview={canReview} onClose={() => setReviewing(null)} onDone={() => { refetch(); setReviewing(null); }} />}
       {testOpen && <div role="dialog" aria-label="Chấm thử khuôn mặt riêng cho IT" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-5"><div className="relative flex h-[90dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-2xl bg-white pt-10"><button type="button" aria-label="Đóng chấm thử" onClick={() => setTestOpen(false)} className="absolute right-3 top-2 z-10 rounded bg-slate-100 px-3 py-1 text-[12px]">Đóng</button><div className="min-h-0 flex-1"><MobileCheckIn go={() => setTestOpen(false)} /></div></div></div>}
       {zoom && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-6" onClick={() => setZoom(null)}>

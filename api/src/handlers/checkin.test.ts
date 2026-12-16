@@ -1,30 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { validateFaceProof } from "./checkin";
+import { checkinFlag, deviceLabel, parseFaceScore, validDeviceId } from "./checkin-validation";
 
-describe("selfie face proof", () => {
-  it("accepts only matching live faces with a blink", () => {
-    expect(validateFaceProof({ faceSimilarity: 0.72, faceReal: 0.81, faceLive: 0.76, blinkVerified: true })).toBeNull();
+describe("photo check-in validation", () => {
+  it("accepts missing face scores (device could not compute) but rejects impossible ones", () => {
+    expect(parseFaceScore(undefined)).toBeNull();
+    expect(parseFaceScore(null)).toBeNull();
+    expect(parseFaceScore(0.72)).toBe(0.72);
+    for (const bad of [NaN, Infinity, -0.1, 1.01, "0.8"]) expect(parseFaceScore(bad)).toBe("invalid");
   });
 
-  it("rejects a different face and photo replay", () => {
-    expect(validateFaceProof({ faceSimilarity: 0.42, faceReal: 0.9, faceLive: 0.9, blinkVerified: true })).toContain("không khớp");
-    expect(validateFaceProof({ faceSimilarity: 0.72, faceReal: 0.2, faceLive: 0.2, blinkVerified: false })).toContain("khuôn mặt trực tiếp");
+  it("flags by the unchanged 0.55 threshold and marks unscored photos for review", () => {
+    expect(checkinFlag("k", 0.8)).toBe("match");
+    expect(checkinFlag("k", 0.55)).toBe("match");
+    expect(checkinFlag("k", 0.42)).toBe("mismatch");
+    expect(checkinFlag("k", null)).toBe("unchecked");
+    expect(checkinFlag(null, 0.9)).toBeNull();
   });
-});
 
-describe('liveness proof validation', () => {
-  const proof = { faceSimilarity: .8, faceReal: .9, faceLive: .9, blinkVerified: true };
-  it('accepts a completed head-turn without falsely claiming a blink', () => {
-    expect(validateFaceProof({ ...proof, blinkVerified: false, livenessVerified: true, livenessChallenge: 'turn' })).toBeNull();
+  it("accepts only app-generated device ids", () => {
+    expect(validDeviceId("0f8c2a7e-6d1b-4c33-9a10-5b7e2d9f1c44")).toBe(true);
+    for (const bad of [undefined, "", "short", "x".repeat(65), "abc def ghi jkl mno", 42]) expect(validDeviceId(bad)).toBe(false);
   });
-  it('rejects incomplete and unknown challenges', () => {
-    expect(validateFaceProof({ ...proof, livenessChallenge: 'turn', livenessVerified: false })).not.toBeNull();
-    expect(validateFaceProof({ ...proof, livenessChallenge: 'blink', livenessVerified: true, blinkVerified: false })).not.toBeNull();
-    expect(validateFaceProof({ ...proof, livenessChallenge: 'anything' as 'turn', livenessVerified: true })).not.toBeNull();
-  });
-  it('rejects non-finite and out-of-range scores', () => {
-    for (const field of ['faceSimilarity', 'faceReal', 'faceLive']) {
-      for (const value of [NaN, Infinity, -1, 1.01]) expect(validateFaceProof({ ...proof, [field]: value })).not.toBeNull();
-    }
+
+  it("keeps a short, clean device label", () => {
+    expect(deviceLabel("iPhone · Safari <script>")).toBe("iPhone  Safari script");
+    expect(deviceLabel("x".repeat(200))?.length).toBe(80);
+    expect(deviceLabel(5)).toBeNull();
   });
 });

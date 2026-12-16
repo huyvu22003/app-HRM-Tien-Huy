@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRound, ShieldCheck, Monitor, History, LogOut, UserRoundCog, Link2, Plus, RotateCcw, UsersRound, Download, Crown } from "lucide-react";
+import { KeyRound, ShieldCheck, Monitor, History, LogOut, UserRoundCog, Link2, Plus, RotateCcw, UsersRound, Download, Crown, Smartphone } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { getInitials } from "@/lib/utils";
 import { useQuery } from "@/lib/hooks";
-import { createAccount, createSpecialAccount, fetchAccounts, resetAccountPassword, syncEmployeeAccounts, updateAccount, type ApiAccount, type ApiProvisionedAccount, type ApiSkippedAccount, type ApiUnlinkedEmployee } from "@/lib/api";
+import { createAccount, createSpecialAccount, fetchAccounts, resetAccountPassword, syncEmployeeAccounts, unbindAccountDevice, updateAccount, type ApiAccount, type ApiProvisionedAccount, type ApiSkippedAccount, type ApiUnlinkedEmployee } from "@/lib/api";
 
 const ROLE_SCOPE: Record<string, string> = {
   super: "Toàn quyền cấu hình hệ thống, phân quyền và công thức lương.",
@@ -121,6 +121,14 @@ export function AccountAdminPanel() {
     finally { setBusy(false); }
   }
 
+  async function unbindDevice(account: ApiAccount) {
+    if (!window.confirm(`Gỡ điện thoại "${account.device_label ?? "đã gắn"}" khỏi tài khoản ${account.phone}? Lần chấm công tiếp theo sẽ gắn với điện thoại mới.`)) return;
+    setBusy(true); setMessage("");
+    try { await unbindAccountDevice(account.id); setMessage("Đã gỡ gắn máy. Nhân viên chấm công trên điện thoại mới để gắn lại."); refetch(); }
+    catch (err) { setMessage(err instanceof Error ? err.message : "Không gỡ được máy."); }
+    finally { setBusy(false); }
+  }
+
   async function syncAllAccounts() {
     const eligible = unlinked.filter((employee) => employee.status === "Đang làm việc" && /^0\d{9}$/.test((employee.phone ?? "").replace(/\s+/g, "")));
     const roleCounts = eligible.reduce<Record<string, number>>((counts, employee) => {
@@ -220,6 +228,7 @@ export function AccountAdminPanel() {
               <div className="truncate text-[12.5px] font-semibold">{a.employee_name ?? a.display_name ?? "Chưa gắn nhân viên"}</div>
               <div className="text-[11.5px] text-[var(--color-text-muted)]">{a.phone} · {ROLE_LABEL[a.role] ?? a.role} · {a.active ? "Đang hoạt động" : "Đã khóa"}</div>
               {a.employee_id && linkCounts[a.employee_id] > 1 && <div className="mt-1 text-[11px] font-semibold text-[var(--color-danger)]">Cảnh báo: hồ sơ này đang gắn với nhiều tài khoản</div>}
+              <div className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--color-text-lighter)]"><Smartphone size={12} /> {a.device_bound_at ? `Chấm công trên: ${a.device_label || "điện thoại đã gắn"} (từ ${a.device_bound_at.slice(0, 10).split("-").reverse().join("/")})` : "Chưa gắn điện thoại chấm công"}</div>
             </div>
             {!a.employee_id && a.account_type !== "director" && (
               <div className="flex gap-2">
@@ -231,6 +240,7 @@ export function AccountAdminPanel() {
               </div>
             )}
             {a.employee_id && linkCounts[a.employee_id] > 1 && <button type="button" disabled={busy} onClick={() => unlink(a.id)} className="h-9 rounded-[8px] border border-[var(--color-danger)] px-3 text-[12px] text-[var(--color-danger)] disabled:opacity-50">Bỏ gắn</button>}
+            {a.device_bound_at && <button type="button" disabled={busy} onClick={() => unbindDevice(a)} className="flex h-9 items-center gap-1 rounded-[8px] border border-[var(--color-border)] px-3 text-[12px] disabled:opacity-50"><Smartphone size={14} /> Gỡ gắn máy</button>}
             {canReset(a) && <button type="button" disabled={busy} onClick={() => resetPassword(a)} className="flex h-9 items-center gap-1 rounded-[8px] border border-[var(--color-border)] px-3 text-[12px] disabled:opacity-50"><RotateCcw size={14} /> Đặt lại MK</button>}
           </div>
         ))}

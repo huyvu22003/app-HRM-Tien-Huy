@@ -5,13 +5,13 @@ import { MaternityLeaveInfo } from "@/components/leave/maternity-leave";
 import { useMemo, useState } from "react";
 import {
   AlarmClock, AlertTriangle, BarChart3, CalendarDays, Cake, FileWarning, LogOut, Bell, Check, CheckCircle2, ChevronRight, ClipboardCheck, Clock3, LayoutDashboard,
-  Loader2, Plus, RotateCcw, Search, ShieldCheck, User as UserIcon, UserCog, Users, Wallet, X,
+  Loader2, Plus, RotateCcw, Search, ShieldCheck, Smartphone, User as UserIcon, UserCog, Users, Wallet, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useQuery } from "@/lib/hooks";
 import {
   createAccount, fetchAccounts, fetchAllEmployees, fetchDashboard, fetchCheckins, fetchLeaveRequests, fetchNotifications,
-  resetAccountPassword, updateLeaveRequest, type ApiAccount, type ApiLeaveRequest,
+  resetAccountPassword, unbindAccountDevice, updateLeaveRequest, type ApiAccount, type ApiLeaveRequest,
 } from "@/lib/api";
 import { MBody, MBadge, MCard, MHeader, mono } from "./primitives";
 import { MobileBellButton, MobileNotifications, MobilePayslip, MobileProfile, type ProfileMenuItem } from "./more";
@@ -114,11 +114,14 @@ function Accounts() {
   const [credential, setCredential] = useState<{ phone: string; password: string; expiresAt: string } | null>(null);
   async function reset(account: ApiAccount) { if (!window.confirm(`Đặt lại mật khẩu cho ${account.phone}?`)) return; setBusy(account.id); try { const result = await resetAccountPassword(account.id); setCredential({ phone: account.phone, password: result.temporaryPassword, expiresAt: result.expiresAt }); refetch(); } finally { setBusy(null); } }
   async function issue(employee: NonNullable<typeof data>["employeesWithoutAccount"][number]) { if (!employee.phone || !window.confirm(`Cấp tài khoản nhân viên cho ${employee.name}?`)) return; setBusy(employee.id); try { const result = await createAccount({ employeeId: employee.id, phone: employee.phone, role: "staff" }); setCredential({ phone: employee.phone, password: result.temporaryPassword, expiresAt: result.expiresAt }); refetch(); } finally { setBusy(null); } }
+  async function unbind(account: ApiAccount) { if (!window.confirm(`Gỡ điện thoại "${account.device_label ?? "đã gắn"}" khỏi ${account.employee_name || account.phone}?`)) return; setBusy(account.id); try { await unbindAccountDevice(account.id); refetch(); } finally { setBusy(null); } }
   const resettable = (data?.accounts ?? []).filter((a) => a.role === "lead" || a.role === "staff");
+  const bound = (data?.accounts ?? []).filter((a) => a.device_bound_at);
   return <div className="flex h-full flex-col"><MHeader title="Tài khoản nhân viên" subtitle={`${data?.employeesWithoutAccount.length ?? 0} hồ sơ chưa được cấp`} /><MBody>
     {credential && <MCard className="mb-3 border-[var(--color-warning)] bg-[var(--color-warning-bg)] p-4"><div className="flex items-center gap-2 text-[13px] font-bold"><ShieldCheck size={17} /> Mật khẩu tạm — chỉ hiện một lần</div><div className="mt-2 text-[12px]">Tài khoản: <b>{credential.phone}</b></div><div className={`${mono} mt-1 text-[18px] font-bold`}>{credential.password}</div><div className="mt-1 text-[11px] text-[var(--color-text-muted)]">Hết hạn: {new Date(credential.expiresAt).toLocaleString("vi-VN")}</div><button onClick={() => setCredential(null)} className="mt-2 rounded-[8px] bg-white px-3 py-1.5 text-[11px]">Đã ghi nhận</button></MCard>}
     <div className="mb-2 text-[13px] font-bold">Chưa có tài khoản</div><MCard className="divide-y divide-[var(--color-border-light)]">{(data?.employeesWithoutAccount ?? []).slice(0, 30).map((e) => <div key={e.id} className="flex items-center gap-2 p-3"><div className="min-w-0 flex-1"><div className="truncate text-[12.5px] font-semibold">{e.name}</div><div className="text-[11px] text-[var(--color-text-muted)]">{e.code} · {e.phone || "Thiếu SĐT"}</div></div><button disabled={busy === e.id || !e.phone} onClick={() => issue(e)} className="flex h-9 items-center gap-1 rounded-[8px] border border-[var(--color-accent)] px-2.5 text-[11.5px] font-semibold text-[var(--color-accent)] disabled:opacity-35"><Plus size={14} /> Cấp TK</button></div>)}</MCard>
     <div className="mb-2 mt-4 text-[13px] font-bold">Có thể đặt lại mật khẩu</div><MCard className="divide-y divide-[var(--color-border-light)]">{resettable.map((a) => <div key={a.id} className="flex items-center gap-2 p-3"><div className="min-w-0 flex-1"><div className="truncate text-[12.5px] font-semibold">{a.employee_name || a.phone}</div><div className="text-[11px] text-[var(--color-text-muted)]">{a.phone} · {a.role === "lead" ? "Tổ trưởng" : "Nhân viên"}</div></div><button disabled={busy === a.id} onClick={() => reset(a)} className="flex h-9 items-center gap-1 rounded-[8px] border border-[var(--color-border)] px-2.5 text-[11.5px]"><RotateCcw size={14} /> Reset</button></div>)}</MCard>
+    <div className="mb-2 mt-4 text-[13px] font-bold">Điện thoại chấm công đã gắn</div><MCard className="divide-y divide-[var(--color-border-light)]">{bound.map((a) => <div key={a.id} className="flex items-center gap-2 p-3"><div className="min-w-0 flex-1"><div className="truncate text-[12.5px] font-semibold">{a.employee_name || a.phone}</div><div className="truncate text-[11px] text-[var(--color-text-muted)]">{a.device_label || "Điện thoại"} · từ {a.device_bound_at?.slice(0, 10).split("-").reverse().join("/")}</div></div><button disabled={busy === a.id} onClick={() => unbind(a)} className="flex h-9 items-center gap-1 rounded-[8px] border border-[var(--color-border)] px-2.5 text-[11.5px]"><Smartphone size={14} /> Gỡ máy</button></div>)}{bound.length === 0 && <div className="p-4 text-center text-[12px] text-[var(--color-text-muted)]">Chưa có điện thoại nào được gắn.</div>}</MCard>
   </MBody></div>;
 }
 

@@ -170,6 +170,9 @@ export interface ApiAccount {
   employee_phone: string | null;
   employee_position: string | null;
   employee_status: string | null;
+  /** Điện thoại đã gắn để chấm công (null = chưa gắn). */
+  device_label?: string | null;
+  device_bound_at?: string | null;
 }
 
 export interface ApiUnlinkedEmployee {
@@ -604,7 +607,14 @@ export interface ApiCheckin {
   face_similarity?: number | null;
   face_real?: number | null;
   face_live?: number | null;
+  face_similarity_out?: number | null;
+  review_status?: "ok" | "rejected" | null;
+  review_note?: string | null;
+  reviewed_at?: string | null;
 }
+
+/** Cờ đối chiếu ảnh chấm công với ảnh hồ sơ. */
+export type CheckinFlag = "match" | "mismatch" | "unchecked";
 
 /** Trạng thái chấm công hôm nay của người đăng nhập. */
 export function fetchTodayCheckin() {
@@ -626,7 +636,22 @@ export function deleteItSelfieTests() {
 export interface ApiCheckinRecord extends ApiCheckin {
   employee_name: string;
   employee_code: string;
+  employee_photo_url: string | null;
   department_name: string | null;
+  flag_in: CheckinFlag | null;
+  flag_out: CheckinFlag | null;
+  reviewed_by_name: string | null;
+  reviewed_by_phone: string | null;
+}
+
+/** HR xác nhận ảnh chấm công đúng người (ok) / không đúng (rejected) / bỏ xác nhận (null). */
+export function reviewCheckin(id: number, status: "ok" | "rejected" | null, note?: string) {
+  return api.put<{ success: boolean }>(`/checkins/${id}/review`, { status, note });
+}
+
+/** Gỡ điện thoại đã gắn với tài khoản (nhân viên đổi máy). */
+export function unbindAccountDevice(id: number) {
+  return api.post<{ success: boolean }>(`/accounts/${id}/unbind-device`, {});
 }
 
 /** Nhật ký chấm công selfie trong ngày (quản lý). */
@@ -672,14 +697,14 @@ export function saveCheckin(data: {
   accuracy?: number | null;
   workplace?: string;
   photo?: string | null;
-  faceSimilarity: number;
-  faceReal: number;
-  faceLive: number;
-  blinkVerified: boolean;
-  livenessVerified?: boolean;
-  livenessChallenge?: "blink" | "turn";
+  /** Điểm giống ảnh hồ sơ (0..1); null nếu máy không tính được — HR sẽ đối chiếu. */
+  faceSimilarity: number | null;
+  faceReal?: number | null;
+  faceLive?: number | null;
+  deviceId: string;
+  deviceLabel?: string;
 }) {
-  return api.post<{ success: boolean; data: ApiCheckin | null }>("/attendance/checkin", data);
+  return api.post<{ success: boolean; data: ApiCheckin | null; flag?: CheckinFlag | null }>("/attendance/checkin", data);
 }
 
 export interface AttendanceImportRow {

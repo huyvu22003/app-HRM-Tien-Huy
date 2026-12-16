@@ -3,11 +3,12 @@ import type { Env } from '../middleware/auth';
 import { saveCheckin } from './checkin';
 
 const photo = `data:image/jpeg;base64,${btoa(String.fromCharCode(255,216,255,224,0,16,74,70,73,70))}`;
-const valid = { type: 'in', time: '99:99', lat: 10.7, lng: 106.6, accuracy: 5, photo, faceSimilarity: .8, faceReal: .9, faceLive: .9, blinkVerified: true };
+const DEVICE = '0f8c2a7e-6d1b-4c33-9a10-5b7e2d9f1c44';
+const valid = { type: 'in', time: '99:99', lat: 10.7, lng: 106.6, accuracy: 5, photo, faceSimilarity: .8, deviceId: DEVICE, deviceLabel: 'iPhone · Safari' };
 const request = (body: unknown) => new Request('https://test/api/attendance/checkin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 function fixture() {
   let row: Record<string, unknown> | null = null;
-  const state = { conflict: false, fail: false };
+  const state = { conflict: false, fail: false, device: null as string | null };
   const queries: string[] = [];
   const put = vi.fn().mockResolvedValue(undefined);
   const remove = vi.fn().mockResolvedValue(undefined);
@@ -17,12 +18,14 @@ function fixture() {
     const stmt = {
       bind: (...values: unknown[]) => { args = values; return stmt; },
       first: async () => {
+        if (sql.startsWith('SELECT device_id FROM users')) return { device_id: state.device };
         if (sql.includes('u.phone')) return { id: 1, phone: '0900000000', role: 'employee', active: 1 };
         if (sql.includes('JOIN employees e')) return { id: 2, code: 'NV02', photo_url: 'https://test/profile.jpg' };
         if (sql.includes('FROM checkins')) return row;
         throw new Error(`Unexpected query: ${sql}`);
       },
       run: async () => {
+        if (sql.startsWith('UPDATE users SET device_id')) { if (!state.device) state.device = args[0] as string; return { meta: { changes: 1 } }; }
         if (state.fail) throw new Error('D1 failed');
         if (state.conflict) return { meta: { changes: 0 } };
         if (sql.startsWith('INSERT INTO checkins')) {
@@ -67,7 +70,7 @@ describe('official selfie check-in persistence', () => {
     expect(f.put).not.toHaveBeenCalled();
   });
   it('rejects bad GPS, invalid type, fake image bytes and impossible scores before storage', async () => {
-    for (const patch of [{ lat: 91 }, { lng: -181 }, { accuracy: -1 }, { type: 'anything' }, { photo: 'data:image/jpeg;base64,YWJjZA==' }, { faceSimilarity: 2 }, { livenessChallenge: 'turn', livenessVerified: false }]) {
+    for (const patch of [{ lat: 91 }, { lng: -181 }, { accuracy: -1 }, { type: 'anything' }, { photo: 'data:image/jpeg;base64,YWJjZA==' }, { faceSimilarity: 2 }, { faceSimilarity: -1 }]) {
       const f = fixture();
       expect((await saveCheckin(request({ ...valid, ...patch }), f.env, 1)).status).toBeGreaterThanOrEqual(400);
       expect(f.put).not.toHaveBeenCalled();
@@ -88,8 +91,30 @@ describe('official selfie check-in persistence', () => {
     await expect(saveCheckin(request(valid), f.env, 1)).rejects.toThrow('D1 failed');
     expect(f.remove).toHaveBeenCalledWith(f.put.mock.calls[0][0]);
   });
-  it('accepts the head-turn proof in the official flow', async () => {
+  it('records the photo even when the phone could not compute a face score (HR reviews it)', async () => {
     const f = fixture();
-    expect((await saveCheckin(request({ ...valid, blinkVerified: false, livenessChallenge: 'turn', livenessVerified: true }), f.env, 1)).status).toBe(201);
+    const res = await saveCheckin(request({ ...valid, faceSimilarity: undefined }), f.env, 1);
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ flag: 'unchecked' });
+  });
+  it('records a low-scoring photo and flags it instead of blocking attendance', async () => {
+    const f = fixture();
+    const res = await saveCheckin(request({ ...valid, faceSimilarity: 0.3 }), f.env, 1);
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ flag: 'mismatch' });
+  });
+  it('binds the account to the first phone and refuses other phones before storing a photo', async () => {
+    const f = fixture();
+    expect((await saveCheckin(request(valid), f.env, 1)).status).toBe(201);
+    expect(f.state.device).toBe(DEVICE);
+    const other = await saveCheckin(request({ ...valid, type: 'out', deviceId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' }), f.env, 1);
+    expect(other.status).toBe(403);
+    expect(f.put).toHaveBeenCalledTimes(1);
+    expect((await saveCheckin(request({ ...valid, type: 'out' }), f.env, 1)).status).toBe(201);
+  });
+  it('requires a device id (old cached app) before storing anything', async () => {
+    const f = fixture();
+    expect((await saveCheckin(request({ ...valid, deviceId: undefined }), f.env, 1)).status).toBe(400);
+    expect(f.put).not.toHaveBeenCalled();
   });
 });
