@@ -37,7 +37,15 @@ function fixture() {
     };
     return stmt;
   };
-  const env = { DB: { prepare }, STORAGE: { put, delete: remove } } as unknown as Env;
+  const env = {
+    DB: { prepare },
+    STORAGE: { put, delete: remove },
+    CHECKIN_SITE_LAT: "10.7",
+    CHECKIN_SITE_LNG: "106.6",
+    CHECKIN_RADIUS_METERS: "100",
+    CHECKIN_MAX_ACCURACY_METERS: "50",
+    CHECKIN_SITE_NAME: "Xưởng A",
+  } as unknown as Env;
   return { env, state, queries, put, remove, get row() { return row; } };
 }
 afterEach(() => vi.useRealTimers());
@@ -64,6 +72,19 @@ describe('official selfie check-in persistence', () => {
   it('does not allow check-out before check-in', async () => {
     const f = fixture();
     expect((await saveCheckin(request({ ...valid, type: 'out' }), f.env, 1)).status).toBe(409);
+    expect(f.put).not.toHaveBeenCalled();
+  });
+  it('rejects check-in and check-out outside the company geofence before storing photos', async () => {
+    for (const type of ['in', 'out'] as const) {
+      const f = fixture();
+      const result = await saveCheckin(request({ ...valid, type, lat: 10.8, lng: 106.7 }), f.env, 1);
+      expect(result.status).toBe(403);
+      expect(f.put).not.toHaveBeenCalled();
+    }
+  });
+  it('rejects an inaccurate GPS fix before storing photos', async () => {
+    const f = fixture();
+    expect((await saveCheckin(request({ ...valid, accuracy: 75 }), f.env, 1)).status).toBe(403);
     expect(f.put).not.toHaveBeenCalled();
   });
   it('rejects bad GPS, invalid type, fake image bytes and impossible scores before storage', async () => {

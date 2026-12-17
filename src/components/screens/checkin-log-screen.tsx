@@ -78,7 +78,8 @@ export function CheckinLogScreen() {
                 <th className="px-4 py-3 font-medium">Nhân viên</th>
                 <th className="px-4 py-3 font-medium">Giờ vào</th>
                 <th className="px-4 py-3 font-medium">Giờ ra</th>
-                <th className="px-4 py-3 font-medium">Vị trí</th>
+                <th className="px-4 py-3 font-medium">Vị trí vào</th>
+                <th className="px-4 py-3 font-medium">Vị trí ra</th>
                 <th className="px-4 py-3 font-medium">Xác thực</th>
                 <th className="px-4 py-3 font-medium">Ảnh vào</th>
                 <th className="px-4 py-3 font-medium">Ảnh ra</th>
@@ -100,6 +101,14 @@ export function CheckinLogScreen() {
                       </a>
                     ) : <span className="text-[var(--color-text-lighter)]">—</span>}
                     {r.workplace && <div className="text-[11px] text-[var(--color-text-muted)]">{r.workplace}{r.accuracy != null ? ` · ~${Math.round(r.accuracy)}m` : ""}</div>}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    {r.lat_out != null && r.lng_out != null ? (
+                      <a href={mapsUrl(r.lat_out, r.lng_out)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[12px] text-[var(--color-accent)] hover:underline">
+                        <MapPin size={12} /> {r.lat_out.toFixed(4)}, {r.lng_out.toFixed(4)} <ExternalLink size={11} />
+                      </a>
+                    ) : <span className="text-[var(--color-text-lighter)]">—</span>}
+                    {r.workplace_out && <div className="text-[11px] text-[var(--color-text-muted)]">{r.workplace_out}{r.accuracy_out != null ? ` · ~${Math.round(r.accuracy_out)}m` : ""}</div>}
                   </td>
                   <td className="px-4 py-2.5">
                     {r.face_similarity != null && r.face_real != null && r.face_live != null ? (

@@ -10,6 +10,11 @@ export interface Env {
   STORAGE?: R2Bucket;
   JWT_SECRET: string;
   CORS_ORIGIN: string;
+  CHECKIN_SITE_LAT?: string;
+  CHECKIN_SITE_LNG?: string;
+  CHECKIN_RADIUS_METERS?: string;
+  CHECKIN_MAX_ACCURACY_METERS?: string;
+  CHECKIN_SITE_NAME?: string;
 }
 
 export interface AuthUser {

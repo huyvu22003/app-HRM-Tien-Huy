@@ -454,6 +454,15 @@ const STEPS: { id: string; run: (env: Env) => Promise<void> }[] = [
       await env.DB.exec("CREATE INDEX IF NOT EXISTS idx_prenatal_leave ON prenatal_checkups(leave_request_id)");
     },
   },
+  {
+    id: "036_checkin_out_location",
+    run: async (env) => {
+      await addColumn(env, "checkins", "lat_out", "REAL");
+      await addColumn(env, "checkins", "lng_out", "REAL");
+      await addColumn(env, "checkins", "accuracy_out", "REAL");
+      await addColumn(env, "checkins", "workplace_out", "TEXT");
+    },
+  },
 ];
 
 /** Áp các bước migrate còn thiếu (một lần cho mỗi isolate). */

@@ -598,17 +598,29 @@ export interface ApiCheckin {
   lat: number | null;
   lng: number | null;
   accuracy: number | null;
+  lat_out?: number | null;
+  lng_out?: number | null;
+  accuracy_out?: number | null;
   photo_key: string | null;
   photo_out_key: string | null;
   workplace: string | null;
+  workplace_out?: string | null;
   face_similarity?: number | null;
   face_real?: number | null;
   face_live?: number | null;
 }
 
+export interface CheckinLocationPolicy {
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  maxAccuracyMeters: number;
+  name: string;
+}
+
 /** Trạng thái chấm công hôm nay của người đăng nhập. */
 export function fetchTodayCheckin() {
-  return api.get<{ data: ApiCheckin | null; enabled: boolean; referencePhotoUrl: string | null; testMode?: boolean }>("/attendance/checkin/today");
+  return api.get<{ data: ApiCheckin | null; enabled: boolean; referencePhotoUrl: string | null; testMode?: boolean; locationPolicy?: CheckinLocationPolicy | null }>("/attendance/checkin/today");
 }
 
 export function fetchItSelfieTests(date?: string) {

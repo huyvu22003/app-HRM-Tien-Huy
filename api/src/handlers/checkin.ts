@@ -4,6 +4,7 @@ import { getActorEmployeeScope } from "./access-scope";
 import { getItSelfieTester, getTodayItSelfieTest, saveItSelfieTest, canReadItTestPhoto, decodeTestPhoto, vietnamTestStamp } from './it-selfie-test';
 
 import { validateFaceProof, type FaceProofInput } from "./checkin-validation";
+import { getCheckinLocationPolicy, validateCheckinLocation } from "./checkin-location";
 export { validateFaceProof } from "./checkin-validation";
 
 interface CheckinEmployee {
@@ -26,7 +27,9 @@ interface CheckinRow {
   id: number; employee_id: number; date: string;
   time_in: string | null; time_out: string | null;
   lat: number | null; lng: number | null; accuracy: number | null;
+  lat_out: number | null; lng_out: number | null; accuracy_out: number | null;
   photo_key: string | null; photo_out_key: string | null; workplace: string | null;
+  workplace_out: string | null;
 }
 
 function todayStr(): string {
@@ -47,7 +50,7 @@ export async function getTodayCheckin(_request: Request, env: Env, userId: numbe
   const row = await env.DB.prepare("SELECT * FROM checkins WHERE employee_id = ? AND date = ?")
     .bind(employee.id, todayStr())
     .first<CheckinRow>();
-  return json({ data: row ?? null, enabled: true, referencePhotoUrl: employee.photo_url });
+  return json({ data: row ?? null, enabled: true, referencePhotoUrl: employee.photo_url, locationPolicy: getCheckinLocationPolicy(env) });
 }
 
 interface CheckinBody extends FaceProofInput {
@@ -80,7 +83,11 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
     return error("Phải bật định vị GPS để chấm công", 400);
   }
   if (body.type !== 'in' && body.type !== 'out') return error('Chọn chấm công vào hoặc ra', 400);
-  if (body.accuracy !== undefined && (typeof body.accuracy !== 'number' || !Number.isFinite(body.accuracy) || body.accuracy < 0)) return error('Độ chính xác GPS không hợp lệ', 400);
+  if (typeof body.accuracy !== 'number' || !Number.isFinite(body.accuracy) || body.accuracy < 0) return error('Không đọc được độ chính xác GPS', 400);
+  const locationPolicy = getCheckinLocationPolicy(env);
+  if (!locationPolicy) return error('Vị trí chấm công của công ty chưa được cấu hình. Vui lòng liên hệ Nhân sự', 503);
+  const locationCheck = validateCheckinLocation(locationPolicy, body.lat, body.lng, body.accuracy);
+  if (!locationCheck.ok) return error(locationCheck.message, 403);
   const photo = decodeTestPhoto(body.photo, 5 * 1024 * 1024);
   if (!photo) return error('Cần ảnh selfie JPEG/PNG hợp lệ, tối đa 5 MB', 400);
   const faceProofError = validateFaceProof(body);
@@ -99,11 +106,11 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
     const result = !existing
       ? await env.DB.prepare(
         "INSERT INTO checkins (employee_id, date, time_in, time_out, lat, lng, accuracy, photo_key, photo_out_key, workplace, face_similarity, face_real, face_live) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?, ?, ?, ?) ON CONFLICT(employee_id, date) DO NOTHING",
-      ).bind(empId, date, time, body.lat, body.lng, body.accuracy ?? null, photoKey, body.workplace ?? null, body.faceSimilarity, body.faceReal, body.faceLive).run()
+      ).bind(empId, date, time, body.lat, body.lng, body.accuracy, photoKey, locationPolicy.name, body.faceSimilarity, body.faceReal, body.faceLive).run()
       : await env.DB.prepare(type === 'in'
         ? 'UPDATE checkins SET time_in = ?, lat = ?, lng = ?, accuracy = ?, photo_key = ?, workplace = ?, face_similarity = ?, face_real = ?, face_live = ? WHERE id = ? AND time_in IS NULL'
-        : 'UPDATE checkins SET time_out = ?, lat = ?, lng = ?, accuracy = ?, photo_out_key = ?, workplace = ?, face_similarity = ?, face_real = ?, face_live = ? WHERE id = ? AND time_in IS NOT NULL AND time_out IS NULL'
-      ).bind(time, body.lat, body.lng, body.accuracy ?? existing.accuracy, photoKey, body.workplace ?? existing.workplace, body.faceSimilarity, body.faceReal, body.faceLive, existing.id).run();
+        : 'UPDATE checkins SET time_out = ?, lat_out = ?, lng_out = ?, accuracy_out = ?, photo_out_key = ?, workplace_out = ?, face_similarity = ?, face_real = ?, face_live = ? WHERE id = ? AND time_in IS NOT NULL AND time_out IS NULL'
+      ).bind(time, body.lat, body.lng, body.accuracy, photoKey, locationPolicy.name, body.faceSimilarity, body.faceReal, body.faceLive, existing.id).run();
     if (!(result.meta.changes ?? 0)) {
       await env.STORAGE.delete(photoKey);
       return error('Lượt chấm công đã tồn tại. Vui lòng tải lại trạng thái', 409);

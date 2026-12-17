@@ -19,3 +19,8 @@ bucket_name = "hrm-tien-huy-files"
 # JWT_SECRET được đặt qua `wrangler secret put JWT_SECRET` (không lưu trong repo).
 [vars]
 CORS_ORIGIN = "*"
+CHECKIN_SITE_LAT = "10.9818129"
+CHECKIN_SITE_LNG = "106.9505807"
+CHECKIN_RADIUS_METERS = "100"
+CHECKIN_MAX_ACCURACY_METERS = "50"
+CHECKIN_SITE_NAME = "Xưởng Cơ khí Tiến Huy — Xưởng A"

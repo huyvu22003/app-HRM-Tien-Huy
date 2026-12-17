@@ -9,7 +9,7 @@ import {
   MapPin, LocateFixed, Camera, Info, RotateCcw, Check, ScanFace, Clock, Loader2, CameraOff, LogOut,
 } from "lucide-react";
 import { useQuery } from "@/lib/hooks";
-import { fetchTodayCheckin, saveCheckin, type ApiCheckin } from "@/lib/api";
+import { fetchTodayCheckin, saveCheckin, type ApiCheckin, type CheckinLocationPolicy } from "@/lib/api";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { type Go, todayLabel } from "./nav";
 import { ItSelfieTest } from './it-selfie-test';
@@ -26,6 +26,15 @@ function fmtCoord(lat: number, lng: number) {
   const ns = lat >= 0 ? "N" : "S";
   const ew = lng >= 0 ? "E" : "W";
   return `${Math.abs(lat).toFixed(4)}° ${ns} · ${Math.abs(lng).toFixed(4)}° ${ew}`;
+}
+
+function distanceMeters(lat1: number, lng1: number, lat2: number, lng2: number) {
+  const radians = (degrees: number) => degrees * Math.PI / 180;
+  const dLat = radians(lat2 - lat1);
+  const dLng = radians(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2
+    + Math.cos(radians(lat1)) * Math.cos(radians(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 export function MobileCheckIn({ go }: { go: Go }) {
@@ -85,11 +94,11 @@ export function MobileCheckIn({ go }: { go: Go }) {
       </div>
     );
   }
-  return <MobileCheckInEnabled go={go} today={todayData.data} refetchToday={refetch} referencePhotoUrl={todayData.referencePhotoUrl} />;
+  return <MobileCheckInEnabled go={go} today={todayData.data} refetchToday={refetch} referencePhotoUrl={todayData.referencePhotoUrl} locationPolicy={todayData.locationPolicy} />;
 }
 
-function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, testMode = false }: { go: Go; today: ApiCheckin | null; refetchToday: () => void; referencePhotoUrl: string; testMode?: boolean }) {
-  const workplace = testMode ? 'Chấm thử IT — không tính công' : WORKPLACE;
+function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, locationPolicy, testMode = false }: { go: Go; today: ApiCheckin | null; refetchToday: () => void; referencePhotoUrl: string; locationPolicy?: CheckinLocationPolicy | null; testMode?: boolean }) {
+  const workplace = testMode ? 'Chấm thử IT — không tính công' : locationPolicy?.name || WORKPLACE;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const lastFaceSampleAtRef = useRef(0);
@@ -118,6 +127,23 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
   // Đã có giờ vào mà chưa có giờ ra → lần chấm này là CHẤM RA. Đủ cả hai → xong.
   const mode: "in" | "out" = today?.time_in && !today?.time_out ? "out" : "in";
   const bothDone = !!(today?.time_in && today?.time_out);
+  const distance = geo && locationPolicy
+    ? distanceMeters(geo.lat, geo.lng, locationPolicy.latitude, locationPolicy.longitude)
+    : null;
+  const locationValid = testMode || (!!geo && !!locationPolicy
+    && geo.acc <= locationPolicy.maxAccuracyMeters
+    && distance != null && distance <= locationPolicy.radiusMeters);
+  const locationMessage = testMode
+    ? "Vị trí chấm thử đã ghi nhận"
+    : !locationPolicy
+      ? "Vị trí công ty chưa được cấu hình. Liên hệ Nhân sự."
+      : !geo
+        ? geoErr || "Vui lòng chờ…"
+        : geo.acc > locationPolicy.maxAccuracyMeters
+          ? `GPS sai số ~${geo.acc}m, cần ≤ ${Math.round(locationPolicy.maxAccuracyMeters)}m`
+          : distance != null && distance > locationPolicy.radiusMeters
+            ? `Ngoài phạm vi công ty khoảng ${Math.round(distance)}m`
+            : `Trong phạm vi công ty · cách tâm ${Math.round(distance ?? 0)}m`;
 
   const acceptPosition = useCallback((p: GeolocationPosition) => {
     const next = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) };
@@ -432,13 +458,13 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
               <Row icon={<ScanFace size={18} className="text-[var(--color-success)]" />} label={testMode ? 'Đối chiếu ảnh mẫu thử' : 'Đối chiếu ảnh hồ sơ'} value={`${Math.round(faceCheck.similarity * 100)}%`} ok />
               <Row icon={<Camera size={18} className="text-[var(--color-success)]" />} label="Khuôn mặt trực tiếp" value="Đã xác nhận" ok />
               <Row icon={<Check size={18} className="text-[var(--color-success)]" />} label={faceCheck.livenessChallenge === "turn" ? "Quay đầu" : "Chớp mắt"} value="Đã xác nhận" ok />
-              <Row icon={<LocateFixed size={18} className="text-[var(--color-success)]" />} label="Vị trí GPS" value={geo ? "Đã ghi nhận" : "Chưa xác định"} ok={!!geo} />
+              <Row icon={<LocateFixed size={18} className={locationValid ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"} />} label="Vị trí GPS" value={locationMessage} ok={locationValid} />
               <Row icon={<Clock size={18} className="text-[var(--color-accent)]" />} label={testMode ? 'Giờ thử' : 'Giờ vào'} value={testMode ? stamp?.time || '—' : `${stamp?.time} · ${late ? "Trễ" : "Đúng giờ"}`} last />
             </MCard>
             {saveErr && <div className="rounded-[10px] bg-[var(--color-danger-bg)] px-3 py-2 text-[12px] text-[var(--color-danger)]">{saveErr}</div>}
             <div className="flex gap-2.5">
               <MButton tone="ghost" className="flex-1" onClick={() => { setPhoto(null); faceProofRef.current = null; setStep("capture"); }} disabled={saving}><RotateCcw size={16} /> Chụp lại</MButton>
-              <MButton tone="success" className="flex-[2]" onClick={record} disabled={saving || !geo || !photo || !faceCheck.verified}>{saving ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />} Ghi nhận chấm công {mode === "out" ? "ra" : "vào"}</MButton>
+              <MButton tone="success" className="flex-[2]" onClick={record} disabled={saving || !locationValid || !photo || !faceCheck.verified}>{saving ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />} Ghi nhận chấm công {mode === "out" ? "ra" : "vào"}</MButton>
             </div>
           </div>
         </MBody>
@@ -466,19 +492,19 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
       <MHeader
         title={testMode ? 'Chấm thử khuôn mặt' : 'Chấm công'}
         subtitle={mode === "out" ? `Đã vào lúc ${today?.time_in} · ${todayLabel()}` : todayLabel()}
-        right={<MBadge tone={geo ? "success" : "warning"}><MapPin size={13} /> {geo ? "Định vị đang bật" : "Đang định vị"}</MBadge>}
+        right={<MBadge tone={locationValid ? "success" : "warning"}><MapPin size={13} /> {locationValid ? "Đúng vị trí" : "Kiểm tra vị trí"}</MBadge>}
       />
       <MBody>
         <div className="flex flex-col gap-3.5">
-          <div className={`flex items-center gap-2.5 rounded-[13px] border p-3 ${geo ? "border-[#cbe6d6] bg-[var(--color-success-bg)]" : "border-[#eadfc4] bg-[var(--color-warning-bg)]"}`}>
+          <div className={`flex items-center gap-2.5 rounded-[13px] border p-3 ${locationValid ? "border-[#cbe6d6] bg-[var(--color-success-bg)]" : "border-[#eadfc4] bg-[var(--color-warning-bg)]"}`}>
             <div className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-white">
-              {geo ? <LocateFixed size={18} className="text-[var(--color-success)]" /> : <Loader2 size={18} className="animate-spin text-[var(--color-warning)]" />}
+              {locationValid ? <LocateFixed size={18} className="text-[var(--color-success)]" /> : geo ? <MapPin size={18} className="text-[var(--color-danger)]" /> : <Loader2 size={18} className="animate-spin text-[var(--color-warning)]" />}
             </div>
             <div className="flex-1">
-              <div className="text-[12.5px] font-bold text-[var(--color-text-secondary)]">{geo ? "Đã xác định vị trí" : "Đang xác định vị trí"}</div>
-              <div className="text-[11px] text-[var(--color-text-muted)]">{geo ? `${fmtCoord(geo.lat, geo.lng)} · sai số ~${geo.acc}m` : geoErr || "Vui lòng chờ…"}</div>
+              <div className="text-[12.5px] font-bold text-[var(--color-text-secondary)]">{locationValid ? "Vị trí hợp lệ" : geo ? "Vị trí chưa hợp lệ" : "Đang xác định vị trí"}</div>
+              <div className="text-[11px] text-[var(--color-text-muted)]">{geo ? `${locationMessage} · sai số ~${geo.acc}m` : locationMessage}</div>
             </div>
-            {geo && <MBadge tone="success">Hợp lệ</MBadge>}
+            {geo && <MBadge tone={locationValid ? "success" : "danger"}>{locationValid ? "Hợp lệ" : "Bị chặn"}</MBadge>}
             {!geo && <button type="button" onClick={requestLocation} className="rounded-[9px] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[var(--color-accent)] shadow-sm">Bật định vị</button>}
           </div>
 
@@ -528,7 +554,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, test
             Nhìn thẳng camera và làm theo thử thách đang hiển thị (chớp mắt hoặc quay đầu). <b>Xác minh xong hệ thống tự chụp</b> — không cần bấm nút. Rung tay hay lệch khung một chút không làm mất tiến trình. Vòng nét đứt chỉ để hướng dẫn; khuôn mặt vẫn được đối chiếu với {testMode ? 'ảnh mẫu thử' : 'ảnh hồ sơ'}.
           </div>
 
-          <MButton onClick={capture} disabled={capturing || !geo || !!camErr || !faceCheck.verified} tone={mode === "out" ? "success" : "accent"} className="h-[54px]">
+          <MButton onClick={capture} disabled={capturing || !locationValid || !!camErr || !faceCheck.verified} tone={mode === "out" ? "success" : "accent"} className="h-[54px]">
             {capturing ? <Loader2 size={22} className="animate-spin" /> : mode === "out" ? <LogOut size={22} /> : <Camera size={22} />} {capturing ? "Đang chụp…" : `Chụp & Chấm công ${mode === "out" ? "ra" : "vào"}`}
           </MButton>
         </div>
