@@ -3,9 +3,8 @@ import { json, error, readJson } from "../utils";
 import { getActorEmployeeScope } from "./access-scope";
 import { getItSelfieTester, getTodayItSelfieTest, saveItSelfieTest, canReadItTestPhoto, decodeTestPhoto, vietnamTestStamp } from './it-selfie-test';
 
-import { validateFaceProof, type FaceProofInput } from "./checkin-validation";
 import { getCheckinLocationPolicy, validateCheckinLocation } from "./checkin-location";
-export { validateFaceProof } from "./checkin-validation";
+import { checkinFlag, deviceLabel, parseFaceScore, validDeviceId } from "./checkin-validation";
 
 interface CheckinEmployee {
   id: number;
@@ -53,21 +52,40 @@ export async function getTodayCheckin(_request: Request, env: Env, userId: numbe
   return json({ data: row ?? null, enabled: true, referencePhotoUrl: employee.photo_url, locationPolicy: getCheckinLocationPolicy(env) });
 }
 
-interface CheckinBody extends FaceProofInput {
+interface CheckinBody {
   type?: "in" | "out";
-  time?: string;
   lat?: number; lng?: number; accuracy?: number;
   workplace?: string;
   photo?: string; // data URL
-  faceSimilarity?: number;
-  faceReal?: number;
-  faceLive?: number;
-  blinkVerified?: boolean;
+  /** Điểm giống ảnh hồ sơ do máy tính (0..1); bỏ trống nếu máy không tính được. */
+  faceSimilarity?: number | null;
+  /** Mã ngẫu nhiên app tạo và lưu trên điện thoại — gắn tài khoản với 1 máy. */
+  deviceId?: string;
+  deviceLabel?: string;
+}
+
+export const DEVICE_MISMATCH_MESSAGE =
+  "Tài khoản đã gắn với một điện thoại khác. Hãy chấm công trên điện thoại đã đăng ký hoặc nhờ Nhân sự gỡ gắn máy.";
+
+/**
+ * Gắn tài khoản với điện thoại ở lượt chấm công đầu tiên; các lượt sau phải
+ * đúng máy đó. Trả về thông báo lỗi hoặc null nếu hợp lệ.
+ */
+export async function ensureDevice(env: Env, userId: number, deviceId: string, label: string | null): Promise<string | null> {
+  const user = await env.DB.prepare("SELECT device_id FROM users WHERE id = ?").bind(userId).first<{ device_id: string | null }>();
+  if (user?.device_id) return user.device_id === deviceId ? null : DEVICE_MISMATCH_MESSAGE;
+  await env.DB.prepare(
+    "UPDATE users SET device_id = ?, device_label = ?, device_bound_at = datetime('now') WHERE id = ? AND device_id IS NULL",
+  ).bind(deviceId, label, userId).run();
+  // Đọc lại: nếu hai máy chấm cùng lúc, chỉ máy ghi trước được giữ.
+  const after = await env.DB.prepare("SELECT device_id FROM users WHERE id = ?").bind(userId).first<{ device_id: string | null }>();
+  return after?.device_id === deviceId ? null : DEVICE_MISMATCH_MESSAGE;
 }
 
 /**
  * POST /api/attendance/checkin — ghi nhận chấm công vào/ra kèm ảnh selfie + toạ độ.
  * Ảnh bằng chứng bắt buộc lưu R2; giờ chấm công lấy từ máy chủ (Việt Nam).
+ * Điểm khuôn mặt KHÔNG chặn chấm công — chỉ dùng để gắn cờ cho HR đối chiếu.
  */
 export async function saveCheckin(request: Request, env: Env, userId: number): Promise<Response> {
   const tester = await getItSelfieTester(env, userId);
@@ -88,11 +106,14 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
   if (!locationPolicy) return error('Vị trí chấm công của công ty chưa được cấu hình. Vui lòng liên hệ Nhân sự', 503);
   const locationCheck = validateCheckinLocation(locationPolicy, body.lat, body.lng, body.accuracy);
   if (!locationCheck.ok) return error(locationCheck.message, 403);
+  if (!validDeviceId(body.deviceId)) return error('Ứng dụng đã cập nhật. Vui lòng tải lại trang rồi chấm công lại.', 400);
+  const score = parseFaceScore(body.faceSimilarity);
+  if (score === "invalid") return error('Kết quả đối chiếu khuôn mặt không hợp lệ', 400);
   const photo = decodeTestPhoto(body.photo, 5 * 1024 * 1024);
   if (!photo) return error('Cần ảnh selfie JPEG/PNG hợp lệ, tối đa 5 MB', 400);
-  const faceProofError = validateFaceProof(body);
-  if (faceProofError) return error(faceProofError, 403);
   if (!env.STORAGE) return error('Kho ảnh chưa sẵn sàng, chưa ghi nhận chấm công', 503);
+  const deviceError = await ensureDevice(env, userId, body.deviceId, deviceLabel(body.deviceLabel));
+  if (deviceError) return error(deviceError, 403);
   const type = body.type;
   const { time, date } = vietnamTestStamp();
   const existing = await env.DB.prepare('SELECT * FROM checkins WHERE employee_id = ? AND date = ?')
@@ -105,12 +126,12 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
   try {
     const result = !existing
       ? await env.DB.prepare(
-        "INSERT INTO checkins (employee_id, date, time_in, time_out, lat, lng, accuracy, photo_key, photo_out_key, workplace, face_similarity, face_real, face_live) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?, ?, ?, ?) ON CONFLICT(employee_id, date) DO NOTHING",
-      ).bind(empId, date, time, body.lat, body.lng, body.accuracy, photoKey, locationPolicy.name, body.faceSimilarity, body.faceReal, body.faceLive).run()
+        "INSERT INTO checkins (employee_id, date, time_in, time_out, lat, lng, accuracy, photo_key, photo_out_key, workplace, face_similarity, device_id) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?, ?, ?) ON CONFLICT(employee_id, date) DO NOTHING",
+      ).bind(empId, date, time, body.lat, body.lng, body.accuracy, photoKey, locationPolicy.name, score, body.deviceId).run()
       : await env.DB.prepare(type === 'in'
-        ? 'UPDATE checkins SET time_in = ?, lat = ?, lng = ?, accuracy = ?, photo_key = ?, workplace = ?, face_similarity = ?, face_real = ?, face_live = ? WHERE id = ? AND time_in IS NULL'
-        : 'UPDATE checkins SET time_out = ?, lat_out = ?, lng_out = ?, accuracy_out = ?, photo_out_key = ?, workplace_out = ?, face_similarity = ?, face_real = ?, face_live = ? WHERE id = ? AND time_in IS NOT NULL AND time_out IS NULL'
-      ).bind(time, body.lat, body.lng, body.accuracy, photoKey, locationPolicy.name, body.faceSimilarity, body.faceReal, body.faceLive, existing.id).run();
+        ? 'UPDATE checkins SET time_in = ?, lat = ?, lng = ?, accuracy = ?, photo_key = ?, workplace = ?, face_similarity = ?, device_id = ? WHERE id = ? AND time_in IS NULL'
+        : 'UPDATE checkins SET time_out = ?, lat_out = ?, lng_out = ?, accuracy_out = ?, photo_out_key = ?, workplace_out = ?, face_similarity_out = ?, device_id = ? WHERE id = ? AND time_in IS NOT NULL AND time_out IS NULL'
+      ).bind(time, body.lat, body.lng, body.accuracy, photoKey, locationPolicy.name, score, body.deviceId, existing.id).run();
     if (!(result.meta.changes ?? 0)) {
       await env.STORAGE.delete(photoKey);
       return error('Lượt chấm công đã tồn tại. Vui lòng tải lại trạng thái', 409);
@@ -121,7 +142,7 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
   }
 
   const row = await env.DB.prepare("SELECT * FROM checkins WHERE employee_id = ? AND date = ?").bind(empId, date).first<CheckinRow>();
-  return json({ success: true, data: row }, 201);
+  return json({ success: true, data: row, flag: checkinFlag(photoKey, score) }, 201);
 }
 
 /** GET /api/checkins?date=YYYY-MM-DD — nhật ký chấm công selfie trong ngày (quản lý). */
@@ -132,16 +153,23 @@ export async function listCheckins(request: Request, env: Env, userId = 0, role 
   if (role === "lead" && actor?.departmentId == null) return json({ data: [], date });
   const leadFilter = role === "lead" ? " AND e.department_id = ?" : "";
   const { results } = await env.DB.prepare(
-    `SELECT c.*, e.name AS employee_name, e.code AS employee_code, d.name AS department_name
+    `SELECT c.*, e.name AS employee_name, e.code AS employee_code, e.photo_url AS employee_photo_url,
+            d.name AS department_name, ru.display_name AS reviewed_by_name, ru.phone AS reviewed_by_phone
      FROM checkins c
      JOIN employees e ON e.id = c.employee_id
      LEFT JOIN departments d ON d.id = e.department_id
+     LEFT JOIN users ru ON ru.id = c.reviewed_by
      WHERE c.date = ?${leadFilter}
      ORDER BY e.code`,
   )
     .bind(...(role === "lead" ? [date, actor!.departmentId] : [date]))
-    .all();
-  return json({ data: results, date });
+    .all<Record<string, unknown> & { photo_key: string | null; photo_out_key: string | null; face_similarity: number | null; face_similarity_out: number | null }>();
+  const data = results.map((r) => ({
+    ...r,
+    flag_in: checkinFlag(r.photo_key, r.face_similarity),
+    flag_out: checkinFlag(r.photo_out_key, r.face_similarity_out),
+  }));
+  return json({ data, date });
 }
 
 /** GET /api/checkin-photos/:key — phục vụ ảnh chấm công (yêu cầu đăng nhập). */
@@ -163,4 +191,24 @@ export async function serveCheckinPhoto(_request: Request, env: Env, key: string
   obj.writeHttpMetadata(headers);
   headers.set("etag", obj.httpEtag);
   return new Response(obj.body, { headers });
+}
+
+/**
+ * PUT /api/checkins/:id/review — HR xác nhận ảnh chấm công đúng người hay không.
+ * Chỉ ghi nhận kết quả đối chiếu; KHÔNG tự sửa bảng công.
+ */
+export async function reviewCheckin(request: Request, env: Env, id: number, userId: number): Promise<Response> {
+  const body = await readJson<{ status?: string; note?: string }>(request);
+  if (body.status !== "ok" && body.status !== "rejected" && body.status !== null) return error("Chọn Đúng người hoặc Không đúng", 400);
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
+  if (body.status === "rejected" && !note) return error("Nhập lý do khi đánh dấu Không đúng người", 400);
+  const result = await env.DB.prepare(
+    body.status === null
+      ? "UPDATE checkins SET review_status = NULL, review_note = NULL, reviewed_by = NULL, reviewed_at = NULL WHERE id = ?"
+      : "UPDATE checkins SET review_status = ?, review_note = ?, reviewed_by = ?, reviewed_at = datetime('now') WHERE id = ?",
+  ).bind(...(body.status === null ? [id] : [body.status, note || null, userId, id])).run();
+  if (!(result.meta.changes ?? 0)) return error("Không tìm thấy lượt chấm công", 404);
+  await env.DB.prepare("INSERT INTO audit_log (user_id, action, entity, entity_id) VALUES (?, ?, 'checkins', ?)")
+    .bind(userId, `checkin_review_${body.status ?? "clear"}`, String(id)).run();
+  return json({ success: true });
 }

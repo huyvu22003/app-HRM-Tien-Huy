@@ -1,29 +1,53 @@
-# Chấm công khuôn mặt — cập nhật 11/12/2026
+# Chấm công selfie — "chụp, lưu, đối chiếu sau" (cập nhật 16/12/2026)
 
-## Phạm vi
+Thay cho cơ chế nhận diện trực tiếp + thử thách chớp mắt/quay đầu (11/12/2026), vốn
+nặng và kém tương thích (máy yếu, iPhone cũ, trình duyệt Zalo/Facebook).
 
-Áp dụng cơ chế selfie trực tiếp và thử thách người thật từ tài liệu Huy cung cấp vào app HRM Tiến Huy. Giữ thư viện Human hiện có thay vì nạp thêm MediaPipe; giữ so khớp 1:1 với ảnh hồ sơ (tính năng đã có ở Tiến Huy, khác app tham khảo). Không thu thêm mẫu sinh trắc hoặc thay đổi ảnh hồ sơ nhân viên.
+## Luồng nhân viên
 
-## Luồng chính
+1. Tài khoản phải gắn nhân viên đang làm việc và hồ sơ có ảnh khuôn mặt chuẩn.
+2. **Bắt buộc bật GPS.** Chưa có vị trí thì không chụp được.
+3. Camera trước mở **ngay trong app** (không có đường chọn ảnh từ thư viện). Bấm
+   "Chụp & chấm công" → xem lại ảnh → "Ghi nhận". Không có thử thách, không tải mô hình AI
+   trước khi chụp.
+4. Sau khi chụp, máy thử chấm điểm giống ảnh hồ sơ (thư viện Human, chạy nền, tối đa 12 giây
+   trên ảnh gốc chưa đóng dấu). Máy không tính được hoặc điểm thấp **vẫn ghi nhận** — chỉ gắn cờ.
+5. Ảnh JPEG 0,82 (cạnh dài ≤ 1.280 px) được đóng dấu nơi làm việc + tọa độ + giờ thiết bị.
 
-1. Tài khoản phải gắn nhân viên đang làm việc và có ảnh hồ sơ rõ, đúng một mặt. Chế độ IT tiếp tục tách ảnh mẫu/lịch sử, không tính công/lương.
-2. Mở camera trước trong ứng dụng, lấy GPS đồng thời. Không có đường chọn ảnh thư viện để ghi nhận lượt chấm công.
-3. Chọn ngẫu nhiên chớp mắt hoặc quay đầu: mở cả hai mắt → nhắm cả hai mắt → mở cả hai mắt; hoặc nhìn thẳng → quay sang bên → nhìn thẳng lại.
-4. Tiến trình chỉ tiến lên ở khung hình có đúng một mặt, khớp ảnh hồ sơ >= 0,55, điểm chống ảnh giả >= 0,6, điểm người thật >= 0,6 (ngưỡng không đổi). Khung không đạt (mất mặt, nhiều mặt, không khớp, mờ do rung máy) bị bỏ qua và luôn báo chưa xác minh; tiến trình chỉ bị xóa khi không có khung đạt nào trong 1,2 giây (GRACE_MS). Chớp mắt được tính khi mắt trái và mắt phải đều được thấy nhắm trong vòng 0,6 giây sau khi thử thách bắt đầu (có thể ở hai khung liền nhau). Điểm chống ảnh giả/người thật xét theo trung vị 5 khung gần nhất (một khung nhiễu không quyết định; ảnh giả có điểm thấp đều vẫn bị chặn). Ở Bước 2, khung thao tác (mắt nhắm/quay đầu) được tính khi vẫn đúng một mặt, khớp tối thiểu 0,35 và cách khung đạt chuẩn gần nhất ≤ 1,2 giây — vì chính lúc nhắm mắt/quay đầu điểm khớp và chống giả tụt; Bước 1, Bước 3 và lúc chụp vẫn phải đạt đủ ngưỡng. Khung video phân tích ở chiều rộng 640 px cho máy yếu; ảnh mẫu và ảnh chụp cuối phân tích ở độ phân giải đầy đủ. Màn hình hiện điểm Khớp/Thật/Sống của khung gần nhất so với ngưỡng để HR/IT chẩn đoán.
-5. Thử thách dở quá 20 giây phải làm lại. Kết quả đạt hết hạn sau 5 giây. Camera tiếp tục quét; tab bị ẩn/camera dừng/hình không tiến triển thì hủy kết quả.
-6. Xác minh xong, app **tự động chụp** ngay (nút chụp chỉ là đường dự phòng), người dùng chỉ bấm "Ghi nhận" ở màn xác nhận. Ảnh chụp trượt ngưỡng thì tự chụp lại ở khung kế tiếp, tối đa 3 lần rồi mới yêu cầu làm lại thử thách. Khi chụp, yêu cầu khung hình kiểm tra gần nhất không quá 1,5 giây. Chụp ảnh cạnh dài tối đa 1.280 px và kiểm tra lại đúng ảnh canvas trước khi đóng dấu GPS/thời gian. Ảnh phải vẫn đúng một mặt khớp, đủ điểm người thật/chống ảnh giả. Không chạy đồng thời hai tác vụ suy luận trên cùng model. Với ảnh mẫu và ảnh chụp cuối, tắt cache kết quả/skip của detector, embedding, chống giả và người thật ngay trong hàng đợi; khôi phục cấu hình sau đó.
-7. Gửi JPEG chất lượng 0,82 cùng tọa độ, độ chính xác GPS và kết quả thử thách. Giữ chính sách hiện có: GPS bắt buộc; không tự đổi sang chấp nhận thiếu GPS. Chưa bổ sung chọn nhiều cơ sở hoặc luật ca từ ứng dụng tham khảo.
-8. Backend xác định nhân viên từ phiên đăng nhập; bỏ qua giờ/mã nhân viên tự gửi. Lấy ngày giờ máy chủ theo Asia/Ho_Chi_Minh. Dấu thời gian trên ảnh là giờ thiết bị để minh họa; thời gian chính thức và màn kết quả lấy từ bản ghi máy chủ.
-9. Kiểm tra điểm số hữu hạn trong [0,1], loại vào/ra, tọa độ đúng phạm vi, độ chính xác không âm; kiểm tra chữ ký nội dung JPEG/PNG và tối đa 5 MB. Chỉ ghi công khi kho ảnh sẵn sàng.
-10. Mỗi ngày giữ lần vào/ra đầu tiên, chặn ra trước vào. Ghi SQL có điều kiện/khóa duy nhất để chống gửi trùng đồng thời; dọn ảnh nếu ghi DB thất bại hoặc một yêu cầu khác đã ghi trước.
+## Gắn tài khoản với một điện thoại
+
+- App tạo một mã thiết bị ngẫu nhiên (`localStorage: hrm_device_id`) và gửi kèm mỗi lượt chấm.
+- Lượt chấm công đầu tiên gắn tài khoản với mã đó (`users.device_id`, `device_label`,
+  `device_bound_at`). Các lượt sau từ máy khác bị từ chối (403) **trước khi lưu ảnh**.
+- Đổi máy, đổi trình duyệt, xoá dữ liệu trình duyệt, hoặc mở app từ biểu tượng ngoài màn hình
+  chính thay vì trình duyệt (iPhone lưu dữ liệu riêng) → mã mới → HR bấm **Gỡ gắn máy** ở màn
+  Tài khoản (PC) hoặc tab "TK NV" (HR mobile). Ghi `audit_log: unbind_device`.
+- Bản app cũ chưa gửi mã thiết bị bị từ chối với thông báo tải lại trang.
+
+## Máy chủ
+
+- Nhân viên lấy từ phiên đăng nhập; giờ/ngày lấy theo máy chủ (Asia/Ho_Chi_Minh).
+- Kiểm tra: GPS hợp lệ, loại vào/ra, mã thiết bị, điểm giống (nếu có) là số trong [0,1],
+  chữ ký JPEG/PNG ≤ 5 MB, kho ảnh R2 sẵn sàng.
+- Lưu điểm ảnh vào ở `checkins.face_similarity`, ảnh ra ở `face_similarity_out`.
+- Cờ (tính khi đọc): `match` (≥ 0,55 — ngưỡng cũ, không hạ), `mismatch` (< 0,55),
+  `unchecked` (máy không tính được).
+- Mỗi ngày giữ lần vào/ra đầu tiên, chặn ra trước vào, dọn ảnh khi ghi lỗi/trùng.
+
+## HR đối chiếu
+
+- Màn **Chấm công selfie**: cột "Đối chiếu ảnh hồ sơ" hiện cờ vào/ra; nút **Cần xem (n)** lọc
+  các lượt có cờ `mismatch`/`unchecked` chưa xác nhận.
+- "So với ảnh hồ sơ" mở ảnh hồ sơ – ảnh vào – ảnh ra cạnh nhau. HR (super/hr) bấm
+  **Đúng người** / **Không đúng người** (bắt buộc lý do) / Bỏ xác nhận
+  (`PUT /api/checkins/:id/review`, ghi `audit_log`).
+- Xác nhận chỉ ghi kết quả đối chiếu; **không tự sửa bảng công**. Bảng công vẫn do HR xác nhận.
 
 ## Giới hạn cần hiểu đúng
 
-So khớp danh tính, liveness và kiểm tra lại ảnh chạy trên thiết bị. Backend kiểm tra đầu vào, không chạy lại mô hình khuôn mặt; các điểm số/cờ thử thách vẫn do client báo. Chưa có phiên thử thách một lần được backend xác thực hoặc dịch vụ sinh trắc độc lập. Không được quảng bá đây là chống giả mạo tuyệt đối hoặc backend đã xác minh danh tính khuôn mặt. Muốn mức bảo đảm đó cần thiết kế riêng xác minh ảnh/liveness phía máy chủ, phiên một lần và lưu trữ dữ liệu sinh trắc có kiểm soát.
-
-## Kiểm thử
-
-- FaceSession: chuỗi mở/nhắm/mở, quay đầu, sai thử thách, một mắt còn nhắm, hết hạn, mất/đổi mặt, điểm không hợp lệ.
-- API: giờ Việt Nam từ máy chủ, nhân viên từ phiên, ảnh giả, GPS sai, thiếu kho ảnh, chặn gửi trùng/ra trước vào, dọn ảnh khi lỗi hoặc xung đột.
-- Hồi quy: chấm thử IT, camera ảnh mẫu, khung hướng dẫn, lịch sử thử, toàn bộ test chính, typecheck, lint các file thay đổi và build production.
-- Cần nghiệm thu trên điện thoại thật với camera/GPS: không thay kiểm thử thiết bị bằng kết quả unit test.
+- Không còn kiểm tra người thật: có thể giơ ảnh/màn hình của người khác trước camera. Cần cầm
+  đúng điện thoại đã gắn + có GPS; ảnh chụp lại thường bị gắn cờ và HR xem.
+- App giả GPS trên Android không phát hiện được từ web.
+- Mã thiết bị nằm trong bộ nhớ trình duyệt — đủ để chặn đăng nhập tài khoản người khác trên
+  máy mình, không phải định danh phần cứng.
+- Chưa có hàng rào địa lý (bán kính quanh xưởng) vì chưa có tọa độ xưởng chuẩn.

@@ -1,6 +1,6 @@
 import type { Env } from '../middleware/auth';
 import { error, json, readJson } from '../utils';
-import { validateFaceProof, type FaceProofInput } from './checkin-validation';
+import { parseFaceScore } from './checkin-validation';
 
 type Tester = { id: number; phone: string; role: string; active: number; photo_url?: string | null };
 type TestPhoto = { bytes: Uint8Array; type: string; ext: string };
@@ -40,8 +40,8 @@ export function decodeTestPhoto(photo: unknown, maxBytes = MAX_IMAGE_BYTES): Tes
 export function validateTestInput(body: Record<string, unknown>): string | null {
   if (body.type !== 'in' && body.type !== 'out') return 'Chọn chấm thử vào hoặc ra.';
   if (typeof body.lat !== 'number' || !Number.isFinite(body.lat) || Math.abs(body.lat) > 90 || typeof body.lng !== 'number' || !Number.isFinite(body.lng) || Math.abs(body.lng) > 180) return 'Cần vị trí GPS hợp lệ để chấm thử.';
-  if (['faceSimilarity', 'faceReal', 'faceLive'].some(k => typeof body[k] !== 'number' || !Number.isFinite(body[k]) || (body[k] as number) < 0 || (body[k] as number) > 1)) return 'Kết quả kiểm tra khuôn mặt không hợp lệ.';
-  if (validateFaceProof(body as FaceProofInput)) return 'Chưa xác nhận đúng khuôn mặt trực tiếp và thử thách.';
+  // Chụp – lưu – đối chiếu sau: điểm khuôn mặt có thể trống (máy không tính được).
+  if (['faceSimilarity', 'faceReal', 'faceLive'].some(k => parseFaceScore(body[k]) === 'invalid')) return 'Kết quả kiểm tra khuôn mặt không hợp lệ.';
   return null;
 }
 
@@ -95,7 +95,7 @@ export async function saveItSelfieTest(request: Request, env: Env, tester: Teste
   await env.STORAGE.put(key, photo.bytes, { httpMetadata: { contentType: photo.type } });
   let changed = false;
   try {
-    const scores = [body.faceSimilarity, body.faceReal, body.faceLive];
+    const scores = [body.faceSimilarity ?? null, body.faceReal ?? null, body.faceLive ?? null];
     const accuracy = typeof body.accuracy === 'number' && Number.isFinite(body.accuracy) && body.accuracy >= 0 ? body.accuracy : null;
     const result = body.type === 'in'
       ? await env.DB.prepare("INSERT INTO selfie_test_checkins (user_id, date, time_in, lat, lng, accuracy, photo_key, workplace, face_similarity, face_real, face_live) VALUES (?, ?, ?, ?, ?, ?, ?, 'Chấm thử IT — không tính công', ?, ?, ?) ON CONFLICT(user_id, date) DO NOTHING").bind(tester.id, stamp.date, stamp.time, body.lat, body.lng, accuracy, key, ...scores).run()

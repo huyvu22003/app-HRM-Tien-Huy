@@ -58,6 +58,7 @@ export async function listAccounts(_request: Request, env: Env): Promise<Respons
             CASE WHEN u.account_type = 'director' THEN 'director' ELSE u.role END AS role,
             u.account_type, u.display_name, u.title, u.active, u.must_change_password,
             u.password_changed_at, u.temporary_password_expires_at, u.created_at, u.updated_at,
+            u.device_label, u.device_bound_at,
             e.code AS employee_code, e.name AS employee_name, e.phone AS employee_phone,
             e.position AS employee_position, e.status AS employee_status
      FROM users u
@@ -251,4 +252,18 @@ export async function resetAccountPassword(_request: Request, env: Env, id: stri
   await env.DB.prepare("INSERT INTO audit_log (user_id, action, entity, entity_id) VALUES (?, 'reset_password', 'users', ?)")
     .bind(actorUserId, id).run();
   return json({ success: true, temporaryPassword, expiresAt });
+}
+
+/**
+ * POST /api/accounts/:id/unbind-device — gỡ điện thoại đã gắn để nhân viên
+ * chấm công trên máy mới (đổi máy, xoá dữ liệu trình duyệt…).
+ */
+export async function unbindAccountDevice(_request: Request, env: Env, id: string, actorUserId: number): Promise<Response> {
+  const result = await env.DB.prepare(
+    "UPDATE users SET device_id = NULL, device_label = NULL, device_bound_at = NULL WHERE id = ? AND device_id IS NOT NULL",
+  ).bind(id).run();
+  if (!(result.meta.changes ?? 0)) return error("Tài khoản chưa gắn điện thoại nào", 404);
+  await env.DB.prepare("INSERT INTO audit_log (user_id, action, entity, entity_id) VALUES (?, 'unbind_device', 'users', ?)")
+    .bind(actorUserId, id).run();
+  return json({ success: true });
 }
