@@ -24,11 +24,19 @@ function fixture() {
         if (sql.includes('FROM checkins')) return row;
         throw new Error(`Unexpected query: ${sql}`);
       },
+      all: async () => {
+        if (sql.includes('COUNT(DISTINCT date)')) {
+          return { results: row ? [{ employee_id: row.employee_id, actual_days: 1 }] : [] };
+        }
+        throw new Error(`Unexpected list query: ${sql}`);
+      },
       run: async () => {
         if (sql.startsWith('UPDATE users SET device_id')) { if (!state.device) state.device = args[0] as string; return { meta: { changes: 1 } }; }
         if (state.fail) throw new Error('D1 failed');
         if (state.conflict) return { meta: { changes: 0 } };
-        if (sql.startsWith('INSERT INTO checkins')) {
+        if (sql.startsWith('INSERT INTO attendance')) {
+          return { meta: { changes: 1 } };
+        } else if (sql.startsWith('INSERT INTO checkins')) {
           expect(sql).toContain('ON CONFLICT(employee_id, date) DO NOTHING');
           row = { id: 3, employee_id: args[0], date: args[1], time_in: args[2], time_out: null, photo_key: args[6] };
         } else if (sql.startsWith('UPDATE checkins')) {

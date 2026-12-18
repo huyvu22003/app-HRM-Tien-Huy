@@ -5,6 +5,7 @@ import { getItSelfieTester, getTodayItSelfieTest, saveItSelfieTest, canReadItTes
 
 import { getCheckinLocationPolicy, validateCheckinLocation } from "./checkin-location";
 import { checkinFlag, deviceLabel, parseFaceScore, validDeviceId } from "./checkin-validation";
+import { syncCheckinsToAttendance } from "./attendance";
 
 interface CheckinEmployee {
   id: number;
@@ -142,6 +143,12 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
   }
 
   const row = await env.DB.prepare("SELECT * FROM checkins WHERE employee_id = ? AND date = ?").bind(empId, date).first<CheckinRow>();
+  try {
+    await syncCheckinsToAttendance(env, date.slice(0, 7), empId);
+  } catch (syncError) {
+    // Lượt chấm đã lưu thành công; màn hình bảng công sẽ tự đồng bộ lại khi HR mở kỳ.
+    console.error("attendance sync after check-in failed", syncError);
+  }
   return json({ success: true, data: row, flag: checkinFlag(photoKey, score) }, 201);
 }
 

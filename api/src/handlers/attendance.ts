@@ -3,6 +3,39 @@ import { json, error, readJson, getParams } from "../utils";
 import { replaceOvertimeDaily, type OtDay } from "./overtime";
 import { getActorEmployeeScope } from "./access-scope";
 
+type CheckinMonthCount = { employee_id: number; actual_days: number };
+
+/** Tổng hợp ngày có chấm vào; không ghi đè dữ liệu HR hoặc kỳ đã khóa. */
+export async function syncCheckinsToAttendance(
+  env: Env,
+  period: string,
+  employeeId?: number,
+): Promise<number> {
+  if (!/^\d{4}-\d{2}$/.test(period)) return 0;
+  const employeeFilter = employeeId ? " AND employee_id = ?" : "";
+  const statement = env.DB.prepare(
+    `SELECT employee_id, COUNT(DISTINCT date) AS actual_days
+     FROM checkins
+     WHERE substr(date, 1, 7) = ? AND time_in IS NOT NULL${employeeFilter}
+     GROUP BY employee_id`,
+  );
+  const { results } = employeeId
+    ? await statement.bind(period, employeeId).all<CheckinMonthCount>()
+    : await statement.bind(period).all<CheckinMonthCount>();
+
+  for (const row of results) {
+    const days = Number(row.actual_days ?? 0);
+    await env.DB.prepare(
+      `INSERT INTO attendance (employee_id, period, std_days, actual_days, kp, source)
+       VALUES (?, ?, 26, ?, 0, 'checkin')
+       ON CONFLICT(employee_id, period) DO UPDATE SET
+         actual_days = excluded.actual_days
+       WHERE attendance.source = 'checkin' AND attendance.locked = 0`,
+    ).bind(row.employee_id, period, days).run();
+  }
+  return results.length;
+}
+
 export async function listAttendance(
   request: Request,
   env: Env,
@@ -26,6 +59,8 @@ export async function listAttendance(
       if (departmentId == null) return error("Tài khoản Tổ trưởng chưa được gắn bộ phận", 403);
     }
   }
+
+  await syncCheckinsToAttendance(env, period, employeeId ?? undefined);
 
   const statement = env.DB.prepare(
     `SELECT a.*, e.name as employee_name, e.code as employee_code
@@ -145,7 +180,7 @@ export async function updateAttendance(request: Request, env: Env, id: string): 
          std_days = ?, actual_days = ?, pn = ?, pb = ?, vr = ?,
          pc = ?, pts = ?, pt = ?, tnld = ?, kp = ?, leave_days = ?,
          ot_weekday_hours = ?, ot_sunday_hours = ?, ot_holiday_hours = ?, overtime_hours = ?,
-         gas_days = ?, meal_allowance = ?, is_edited = 1
+         gas_days = ?, meal_allowance = ?, is_edited = 1, source = 'manual'
        WHERE id = ?`,
     )
       .bind(std, nc, pn, pb, vr, pc, pts, pt, tnld, kp, leaveDays, otW, otS, otH, otTotal, gas, meal, existing.id)
@@ -160,13 +195,14 @@ export async function updateAttendance(request: Request, env: Env, id: string): 
   await env.DB.prepare(
     `INSERT INTO attendance
        (employee_id, period, std_days, actual_days, pn, pb, vr, pc, pts, pt, tnld, kp, leave_days,
-        ot_weekday_hours, ot_sunday_hours, ot_holiday_hours, overtime_hours, gas_days, meal_allowance, is_edited)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        ot_weekday_hours, ot_sunday_hours, ot_holiday_hours, overtime_hours, gas_days, meal_allowance, is_edited, source)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'manual')
      ON CONFLICT(employee_id, period) DO UPDATE SET
        std_days = excluded.std_days, actual_days = excluded.actual_days, pn = excluded.pn, pb = excluded.pb, vr = excluded.vr,
        pc = excluded.pc, pts = excluded.pts, pt = excluded.pt, tnld = excluded.tnld, kp = excluded.kp, leave_days = excluded.leave_days,
        ot_weekday_hours = excluded.ot_weekday_hours, ot_sunday_hours = excluded.ot_sunday_hours, ot_holiday_hours = excluded.ot_holiday_hours,
-       overtime_hours = excluded.overtime_hours, gas_days = excluded.gas_days, meal_allowance = excluded.meal_allowance, is_edited = 1`,
+       overtime_hours = excluded.overtime_hours, gas_days = excluded.gas_days, meal_allowance = excluded.meal_allowance,
+       is_edited = 1, source = 'manual'`,
   )
     .bind(body.employeeId, body.period, std, nc, pn, pb, vr, pc, pts, pt, tnld, kp, leaveDays, otW, otS, otH, otTotal, gas, meal)
     .run();
@@ -177,7 +213,10 @@ export async function updateAttendance(request: Request, env: Env, id: string): 
 /** Danh sách các kỳ (period) đã có dữ liệu chấm công, mới nhất trước. */
 export async function listAttendancePeriods(_request: Request, env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
-    "SELECT DISTINCT period FROM attendance ORDER BY period DESC",
+    `SELECT period FROM attendance
+     UNION
+     SELECT substr(date, 1, 7) AS period FROM checkins WHERE time_in IS NOT NULL
+     ORDER BY period DESC`,
   ).all<{ period: string }>();
   return json({ data: results.map((r) => r.period) });
 }
@@ -457,8 +496,8 @@ export async function importAttendance(request: Request, env: Env): Promise<Resp
       `INSERT INTO attendance
          (employee_id, period, std_days, actual_days, pn, pb, vr, kp,
           overtime_hours, ot_weekday_hours, ot_sunday_hours, ot_holiday_hours,
-          gas_days, meal_allowance, is_edited)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+          gas_days, meal_allowance, is_edited, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'import')
        ON CONFLICT(employee_id, period) DO UPDATE SET
          std_days = excluded.std_days,
          actual_days = excluded.actual_days,
@@ -469,7 +508,8 @@ export async function importAttendance(request: Request, env: Env): Promise<Resp
          ot_holiday_hours = excluded.ot_holiday_hours,
          gas_days = excluded.gas_days,
          meal_allowance = excluded.meal_allowance,
-         is_edited = 0`,
+         is_edited = 0,
+         source = 'import'`,
     )
       .bind(empId, period, std, nc, pn, pb, vr, kp, otTotal, otW, otS, otH, r.gasDays ?? 0, r.mealAllowance ?? 0)
       .run();

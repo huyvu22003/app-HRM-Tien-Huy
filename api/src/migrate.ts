@@ -483,6 +483,13 @@ const STEPS: { id: string; run: (env: Env) => Promise<void> }[] = [
       await addColumn(env, "checkins", "workplace_out", "TEXT");
     },
   },
+  {
+    // Dữ liệu cũ mặc định manual để đồng bộ selfie không ghi đè dữ liệu HR.
+    id: "038_attendance_checkin_source",
+    run: async (env) => {
+      await addColumn(env, "attendance", "source", "TEXT DEFAULT 'manual'");
+    },
+  },
 ];
 
 /** Áp các bước migrate còn thiếu (một lần cho mỗi isolate). */

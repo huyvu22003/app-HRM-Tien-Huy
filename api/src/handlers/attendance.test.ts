@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listAttendance } from "./attendance";
+import { listAttendance, syncCheckinsToAttendance } from "./attendance";
 import { canAccessEmployee } from "./access-scope";
 
 describe("listAttendance staff scope", () => {
@@ -14,6 +14,9 @@ describe("listAttendance staff scope", () => {
               first: async () => ({ employee_id: userId === 42 ? 187 : null, department_id: 9 }),
             }),
           };
+        }
+        if (sql.includes("FROM checkins")) {
+          return { bind: () => ({ all: async () => ({ results: [] }) }) };
         }
         attendanceSql = sql;
         return {
@@ -72,6 +75,9 @@ describe("listAttendance staff scope", () => {
             bind: () => ({ first: async () => ({ employee_id: 10, department_id: 7 }) }),
           };
         }
+        if (sql.includes("FROM checkins")) {
+          return { bind: () => ({ all: async () => ({ results: [] }) }) };
+        }
         attendanceSql = sql;
         return {
           bind: (...bindings: unknown[]) => ({
@@ -114,5 +120,32 @@ describe("lead department access", () => {
 
     await expect(canAccessEmployee({ DB: db } as never, 5, "lead", 11)).resolves.toBe(true);
     await expect(canAccessEmployee({ DB: db } as never, 5, "lead", 12)).resolves.toBe(false);
+  });
+});
+
+describe("syncCheckinsToAttendance", () => {
+  it("creates monthly attendance from distinct selfie check-in days", async () => {
+    let upsertSql = "";
+    let upsertBindings: unknown[] = [];
+    const db = {
+      prepare(sql: string) {
+        if (sql.includes("COUNT(DISTINCT date)")) {
+          return {
+            bind: () => ({ all: async () => ({ results: [{ employee_id: 18, actual_days: 4 }] }) }),
+          };
+        }
+        upsertSql = sql;
+        return {
+          bind: (...bindings: unknown[]) => ({
+            run: async () => { upsertBindings = bindings; return { meta: { changes: 1 } }; },
+          }),
+        };
+      },
+    };
+
+    await expect(syncCheckinsToAttendance({ DB: db } as never, "2026-12")).resolves.toBe(1);
+    expect(upsertSql).toContain("attendance.source = 'checkin'");
+    expect(upsertSql).toContain("attendance.locked = 0");
+    expect(upsertBindings).toEqual([18, "2026-12", 4]);
   });
 });
