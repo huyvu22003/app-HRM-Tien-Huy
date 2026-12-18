@@ -18,6 +18,7 @@ import { MobileBellButton, MobileNotifications, MobilePayslip, MobileProfile, ty
 import { currentPeriod, todayLabel } from "./nav";
 import { fmtInt, fmtMoney, fmtNum, shortPeriod } from "@/components/dashboard/charts";
 import { DashboardScreen } from "@/components/screens/dashboard-screen";
+import { useAppHistory } from "@/lib/use-app-history";
 
 type HrTab = "overview" | "dashboard" | "employees" | "attendance" | "approvals" | "accounts" | "profile";
 type SubScreen = null | "notifications" | "salary" | "dashboard";
@@ -153,31 +154,36 @@ export function recentPeriods(from: string, n: number): string[] {
 }
 
 export function HrMobileApp({ mode = "hr" }: { mode?: ManagementMobileMode }) {
-  const [tab, setTab] = useState<HrTab>("overview");
-  const [sub, setSub] = useState<SubScreen>(null);
+  const { value: route, navigate, back } = useAppHistory<{ tab: HrTab; sub: SubScreen }>(
+    `management-mobile-${mode}`,
+    { tab: "overview", sub: null },
+  );
+  const { tab, sub } = route;
   const { data: notificationData } = useQuery(() => fetchNotifications(), [mode, tab, sub]);
   const pendingLeaveCount = notificationData?.pendingLeaveCount ?? 0;
   const unread = notificationData?.unread ?? 0;
   const keys = managementTabs(mode);
   const tabs = TABS.filter((item) => keys.includes(item.key));
-  const openTab = (key: HrTab) => { setSub(null); setTab(key); };
-  const bell = <MobileBellButton unread={unread} onClick={() => setSub("notifications")} />;
+  const openTab = (key: HrTab) => navigate({ tab: key, sub: null });
+  const openSub = (next: Exclude<SubScreen, null>) => navigate({ tab, sub: next });
+  const closeSub = () => back({ tab, sub: null });
+  const bell = <MobileBellButton unread={unread} onClick={() => openSub("notifications")} />;
 
   if (sub === "notifications") {
-    return <Screen><MobileNotifications onBack={() => setSub(null)} actions={{ leave_pending: () => openTab("approvals") }} /></Screen>;
+    return <Screen><MobileNotifications onBack={closeSub} actions={{ leave_pending: () => openTab("approvals") }} /></Screen>;
   }
-  if (sub === "salary") return <Screen><MobilePayslip onBack={() => setSub(null)} /></Screen>;
-  if (sub === "dashboard") return <Screen><MobileDashboard onBack={() => setSub(null)} /></Screen>;
+  if (sub === "salary") return <Screen><MobilePayslip onBack={closeSub} /></Screen>;
+  if (sub === "dashboard") return <Screen><MobileDashboard onBack={closeSub} /></Screen>;
 
   const profileMenu: ProfileMenuItem[] = [
-    { icon: Bell, label: "Thông báo", onClick: () => setSub("notifications"), badge: unread },
+    { icon: Bell, label: "Thông báo", onClick: () => openSub("notifications"), badge: unread },
     { icon: ClipboardCheck, label: "Duyệt nghỉ phép", onClick: () => openTab("approvals"), badge: pendingLeaveCount },
     ...(mode === "hr" ? [
-      { icon: BarChart3, label: "Dashboard nhân sự", onClick: () => setSub("dashboard") },
-      { icon: Wallet, label: "Phiếu lương của tôi", onClick: () => setSub("salary") },
+      { icon: BarChart3, label: "Dashboard nhân sự", onClick: () => openSub("dashboard") },
+      { icon: Wallet, label: "Phiếu lương của tôi", onClick: () => openSub("salary") },
     ] : []),
   ];
-  const content = tab === "overview" ? <Overview mode={mode} right={bell} onOpenDashboard={() => (mode === "director" ? openTab("dashboard") : setSub("dashboard"))} onOpenApprovals={() => openTab("approvals")} />
+  const content = tab === "overview" ? <Overview mode={mode} right={bell} onOpenDashboard={() => (mode === "director" ? openTab("dashboard") : openSub("dashboard"))} onOpenApprovals={() => openTab("approvals")} />
     : tab === "dashboard" ? <MobileDashboard right={bell} />
     : tab === "employees" ? <Employees /> : tab === "attendance" ? <Attendance /> : tab === "approvals" ? <Approvals />
     : tab === "profile" ? <MobileProfile menu={profileMenu} /> : <Accounts />;

@@ -216,7 +216,7 @@ export function MobileCreateLeave({ go }: { go: Go }) {
             </div>
             <div className="mt-5 text-[19px] font-extrabold text-[var(--color-text-primary)]">Gửi đơn nghỉ phép thành công</div>
             <div className="mt-2 text-[13px] leading-relaxed text-[var(--color-text-muted)]">Đơn đã được chuyển đến cấp có quyền duyệt.</div>
-            <MButton className="mt-7 w-full" onClick={() => go("leave")}>Xem đơn đã gửi</MButton>
+            <MButton className="mt-7 w-full" onClick={() => go("leave", { replace: true })}>Xem đơn đã gửi</MButton>
           </div>
         </MBody>
       </div>
@@ -225,7 +225,7 @@ export function MobileCreateLeave({ go }: { go: Go }) {
 
   return (
     <div className="flex h-full flex-col bg-white">
-      <MHeader title="Tạo đơn nghỉ phép" plain onBack={() => go("leave")} />
+      <MHeader title="Tạo đơn nghỉ phép" plain onBack={() => go("leave", { back: true })} />
       <MBody>
         <div className="flex flex-col gap-4">
           <div>
@@ -260,7 +260,7 @@ export function MobileCreateLeave({ go }: { go: Go }) {
           </div>
           {err && <div className="rounded-[10px] bg-[var(--color-danger-bg)] px-3 py-2 text-[12px] text-[var(--color-danger)]">{err}</div>}
           <div className="flex gap-2.5">
-            <MButton tone="ghost" className="flex-1" onClick={() => go("leave")}>Huỷ</MButton>
+            <MButton tone="ghost" className="flex-1" onClick={() => go("leave", { back: true })}>Huỷ</MButton>
             <MButton className="flex-[2]" onClick={submit} disabled={saving}>{saving ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />} Gửi đơn</MButton>
           </div>
         </div>

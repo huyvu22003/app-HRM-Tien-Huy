@@ -42,7 +42,7 @@ export function MobileApprovals({ go }: { go: Go }) {
 
   return (
     <div className="flex h-full flex-col">
-      <MHeader title="Duyệt đơn" subtitle={`${pending.length} đơn chờ xử lý`} onBack={() => go("home")} />
+      <MHeader title="Duyệt đơn" subtitle={`${pending.length} đơn chờ xử lý`} onBack={() => go("home", { back: true })} />
       <MBody>
         <div className="flex flex-col gap-3.5">
           {pending.length === 0 ? (
@@ -196,7 +196,7 @@ export function MobileReport({ go }: { go: Go }) {
 
   return (
     <div className="flex h-full flex-col bg-white">
-      <MHeader title="Báo cáo ngày" subtitle={todayLabel()} plain onBack={() => go("home")} />
+      <MHeader title="Báo cáo ngày" subtitle={todayLabel()} plain onBack={() => go("home", { back: true })} />
       <MBody>
         <div className="flex flex-col gap-4">
           <div className="flex gap-2.5">

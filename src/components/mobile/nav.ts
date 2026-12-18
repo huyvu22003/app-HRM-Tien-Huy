@@ -10,7 +10,7 @@ export type MobileScreen =
   | "kpi"
   | "notifications";
 
-export type Go = (s: MobileScreen) => void;
+export type Go = (s: MobileScreen, options?: { back?: boolean; replace?: boolean }) => void;
 
 /** Kỳ hiện tại dạng YYYY-MM. */
 export function currentPeriod(): string {

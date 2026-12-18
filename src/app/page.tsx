@@ -30,13 +30,13 @@ import { FormulaScreen } from "@/components/screens/formula-screen";
 import { AuditScreen } from "@/components/screens/audit-screen";
 import { AccountAdminPanel, AccountScreen } from "@/components/screens/account-screen";
 import { ChangePasswordScreen } from "@/components/screens/change-password-screen";
+import { useAppHistory } from "@/lib/use-app-history";
+
+type DesktopRoute = { screen: string; employeeId?: string };
 
 export default function Home() {
   const { user, isAuthenticated, isLoading } = useAuth();
   const isMobile = useIsMobile();
-  const [screen, setScreen] = useState("framework");
-  const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | undefined>(undefined);
 
   // Giữ splash cyberpunk tối thiểu ~1.4s mỗi lần tải/reload trang để thấy rõ hiệu ứng.
   const [minBoot, setMinBoot] = useState(true);
@@ -44,11 +44,6 @@ export default function Home() {
     const t = setTimeout(() => setMinBoot(false), 1400);
     return () => clearTimeout(t);
   }, []);
-
-  function navigate(next: string, id?: string) {
-    setScreen(next);
-    if (id) setSelectedEmployeeId(id);
-  }
 
   if (isLoading || minBoot) {
     return <CyberLoader />;
@@ -67,6 +62,22 @@ export default function Home() {
     return <MobileApp />;
   }
 
+  return <DesktopApp />;
+}
+
+function DesktopApp() {
+  const { user } = useAuth();
+  const { value: route, navigate: navigateRoute, back: backRoute } = useAppHistory<DesktopRoute>(
+    "desktop",
+    { screen: "framework" },
+  );
+  const screen = route.screen;
+  const [period, setPeriod] = useState(() => new Date().toISOString().slice(0, 7));
+
+  function navigate(next: string, id?: string) {
+    navigateRoute({ screen: next, employeeId: next === "employee-detail" ? id : undefined });
+  }
+
   function renderScreen() {
     switch (screen) {
       case "framework":
@@ -76,7 +87,7 @@ export default function Home() {
       case "employees":
         return <EmployeesScreen onNavigate={navigate} />;
       case "employee-detail":
-        return <EmployeeDetailScreen employeeId={selectedEmployeeId} onNavigate={navigate} />;
+        return <EmployeeDetailScreen employeeId={route.employeeId} onNavigate={navigate} onBack={() => backRoute({ screen: "employees" })} />;
       case "org":
         return <OrgScreen onNavigate={navigate} />;
       case "attendance":

@@ -327,7 +327,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
   if (step === "done") {
     return (
       <div className="flex h-full flex-col bg-white">
-        <MHeader title="Chấm công" plain onBack={() => go("home")} />
+        <MHeader title="Chấm công" plain onBack={() => go("home", { back: true })} />
         <MBody>
           <div className="flex flex-col items-center pt-10 text-center">
             <div className="flex h-20 w-20 items-center justify-center rounded-full bg-[var(--color-success-bg)]"><Check size={40} className="text-[var(--color-success)]" /></div>

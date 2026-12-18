@@ -673,9 +673,11 @@ function SalaryHistorySection({
 export function EmployeeDetailScreen({
   employeeId,
   onNavigate,
+  onBack,
 }: {
   employeeId?: string;
   onNavigate: (screen: string) => void;
+  onBack?: () => void;
 }) {
   const { role } = useAuth();
   const canEdit = role === "super" || role === "hr";
@@ -720,7 +722,7 @@ export function EmployeeDetailScreen({
     return (
       <div className="flex flex-col gap-4">
         <button
-          onClick={() => onNavigate("employees")}
+          onClick={onBack ?? (() => onNavigate("employees"))}
           className="flex w-fit items-center gap-1.5 text-[12.5px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
         >
           <ArrowLeft size={14} /> Quay lại danh sách nhân viên
@@ -741,7 +743,7 @@ export function EmployeeDetailScreen({
     return (
       <div className="flex flex-col gap-4">
         <button
-          onClick={() => onNavigate("employees")}
+          onClick={onBack ?? (() => onNavigate("employees"))}
           className="flex w-fit items-center gap-1.5 text-[12.5px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
         >
           <ArrowLeft size={14} /> Quay lại danh sách nhân viên
@@ -985,7 +987,7 @@ export function EmployeeDetailScreen({
 
       <div className="flex items-center justify-between">
         <button
-          onClick={() => onNavigate("employees")}
+          onClick={onBack ?? (() => onNavigate("employees"))}
           className="flex w-fit items-center gap-1.5 text-[12.5px] text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
         >
           <ArrowLeft size={14} /> Quay lại danh sách nhân viên

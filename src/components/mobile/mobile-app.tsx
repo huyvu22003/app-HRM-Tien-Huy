@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { House, Fingerprint, CalendarDays, Wallet, User as UserIcon, Target, Check, Bell } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { type Go, type MobileScreen } from "./nav";
@@ -12,6 +11,7 @@ import { useAuth } from "@/lib/auth-context";
 import { fetchNotifications } from "@/lib/api";
 import { useQuery } from "@/lib/hooks";
 import { HrMobileApp } from "./hr-mobile-app";
+import { useAppHistory } from "@/lib/use-app-history";
 
 const TABS: { key: MobileScreen; label: string; icon: typeof House }[] = [
   { key: "home", label: "Trang chủ", icon: House },
@@ -32,14 +32,19 @@ const TAB_OF: Record<MobileScreen, MobileScreen> = {
 
 export function MobileApp() {
   const { user } = useAuth();
-  const [screen, setScreen] = useState<MobileScreen>("home");
+  if (user?.role === "hr") return <HrMobileApp />;
+  if (user?.role === "director") return <HrMobileApp mode="director" />;
+  return <StaffMobileApp />;
+}
+
+function StaffMobileApp() {
+  const { user } = useAuth();
+  const { value: screen, navigate, back } = useAppHistory<MobileScreen>("staff-mobile", "home");
   const { data: notificationData } = useQuery(() => fetchNotifications(), [user?.role]);
   const pendingLeaveCount = notificationData?.pendingLeaveCount ?? 0;
   const unread = notificationData?.unread ?? 0;
   const isManager = user?.role === "super" || user?.role === "lead";
-  if (user?.role === "hr") return <HrMobileApp />;
-  if (user?.role === "director") return <HrMobileApp mode="director" />;
-  const go: Go = (s) => setScreen(s);
+  const go: Go = (s, options) => options?.back ? back(s) : navigate(s, { replace: options?.replace });
   const showTabs = TAB_SCREENS.includes(screen);
   const activeTab = TAB_OF[screen];
 
@@ -53,7 +58,7 @@ export function MobileApp() {
       case "approvals": return <MobileApprovals go={go} />;
       case "report": return <MobileReport go={go} />;
       case "kpi": return <MobileKpi />;
-      case "notifications": return <MobileNotifications onBack={() => go("home")} actions={{ leave_pending: () => go("approvals") }} />;
+      case "notifications": return <MobileNotifications onBack={() => go("home", { back: true })} actions={{ leave_pending: () => go("approvals") }} />;
       case "profile": return (
         <MobileProfile menu={[
           { icon: Target, label: "KPI cá nhân", onClick: () => go("kpi") },
