@@ -45,7 +45,7 @@ function PhotoThumb({ photoKey, onOpen }: { photoKey: string | null; onOpen: (ur
 /** Lượt cần HR xem: có ảnh bị gắn cờ và chưa được xác nhận. */
 export function needsReview(r: Pick<ApiCheckinRecord, "flag_in" | "flag_out" | "review_status">): boolean {
   if (r.review_status) return false;
-  return [r.flag_in, r.flag_out].some((f) => f === "mismatch" || f === "unchecked");
+  return [r.flag_in, r.flag_out].some((f) => f === "mismatch" || f === "unchecked" || f === "suspect");
 }
 
 function FlagBadge({ flag, score, label }: { flag: CheckinFlag | null; score: number | null | undefined; label: string }) {
@@ -55,6 +55,7 @@ function FlagBadge({ flag, score, label }: { flag: CheckinFlag | null; score: nu
     match: { cls: "text-[var(--color-success)]", Icon: CheckCircle2, text: `Giống${pct}` },
     mismatch: { cls: "text-[var(--color-danger)]", Icon: AlertTriangle, text: `Khác ảnh hồ sơ${pct}` },
     unchecked: { cls: "text-[var(--color-warning)]", Icon: HelpCircle, text: "Máy chưa đối chiếu" },
+    suspect: { cls: "text-[var(--color-warning)]", Icon: AlertTriangle, text: `Nghi ảnh chụp lại${pct}` },
   } as const;
   const m = map[flag];
   return <span className={`inline-flex items-center gap-1 text-[11.5px] font-semibold ${m.cls}`}><m.Icon size={13} /> {label}: {m.text}</span>;

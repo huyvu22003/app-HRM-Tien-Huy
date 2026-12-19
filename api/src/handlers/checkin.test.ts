@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkinFlag, deviceLabel, parseFaceScore, validDeviceId } from "./checkin-validation";
+import { checkinFlag, deviceLabel, parseFaceScore, requireFaceMatch, validDeviceId } from "./checkin-validation";
 
 describe("photo check-in validation", () => {
   it("accepts missing face scores (device could not compute) but rejects impossible ones", () => {
@@ -15,6 +15,18 @@ describe("photo check-in validation", () => {
     expect(checkinFlag("k", 0.42)).toBe("mismatch");
     expect(checkinFlag("k", null)).toBe("unchecked");
     expect(checkinFlag(null, 0.9)).toBeNull();
+  });
+
+  it("flags a matching face with a low anti-spoof score as suspect", () => {
+    expect(checkinFlag("k", 0.8, 0.3)).toBe("suspect");
+    expect(checkinFlag("k", 0.8, 0.6)).toBe("match");
+    expect(checkinFlag("k", 0.4, 0.3)).toBe("mismatch");
+  });
+
+  it("requires a profile-photo match before a check-in is recorded", () => {
+    expect(requireFaceMatch(null)).toMatch(/chưa đối chiếu/);
+    expect(requireFaceMatch(0.54)).toMatch(/không khớp/);
+    expect(requireFaceMatch(0.55)).toBeNull();
   });
 
   it("accepts only app-generated device ids", () => {

@@ -626,7 +626,7 @@ export interface CheckinLocationPolicy {
 }
 
 /** Cờ đối chiếu ảnh chấm công với ảnh hồ sơ. */
-export type CheckinFlag = "match" | "mismatch" | "unchecked";
+export type CheckinFlag = "match" | "mismatch" | "unchecked" | "suspect";
 
 /** Trạng thái chấm công hôm nay của người đăng nhập. */
 export function fetchTodayCheckin() {

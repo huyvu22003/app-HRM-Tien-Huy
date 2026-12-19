@@ -1,53 +1,67 @@
-# Chấm công selfie — "chụp, lưu, đối chiếu sau" (cập nhật 16/12/2026)
+# Chấm công selfie — chụp 1 ảnh, bắt buộc khớp ảnh hồ sơ, trong hàng rào GPS (cập nhật 19/12/2026)
 
-Thay cho cơ chế nhận diện trực tiếp + thử thách chớp mắt/quay đầu (11/12/2026), vốn
-nặng và kém tương thích (máy yếu, iPhone cũ, trình duyệt Zalo/Facebook).
+Thay cho bản "chụp, lưu, đối chiếu sau" (16/12/2026). Bản đó luôn ghi nhận kể cả khi máy
+không so được khuôn mặt, và thường không so được vì mô hình AI chỉ bắt đầu tải *sau* khi
+chụp (hết 12 giây là bỏ). Kết quả: gần như mọi lượt đều "Máy chưa đối chiếu" và không có gì
+chặn chụp hộ.
 
 ## Luồng nhân viên
 
 1. Tài khoản phải gắn nhân viên đang làm việc và hồ sơ có ảnh khuôn mặt chuẩn.
-2. **Bắt buộc bật GPS.** Chưa có vị trí thì không chụp được.
-3. Camera trước mở **ngay trong app** (không có đường chọn ảnh từ thư viện). Bấm
-   "Chụp & chấm công" → xem lại ảnh → "Ghi nhận". Không có thử thách, không tải mô hình AI
-   trước khi chụp.
-4. Sau khi chụp, máy thử chấm điểm giống ảnh hồ sơ (thư viện Human, chạy nền, tối đa 12 giây
-   trên ảnh gốc chưa đóng dấu). Máy không tính được hoặc điểm thấp **vẫn ghi nhận** — chỉ gắn cờ.
-5. Ảnh JPEG 0,82 (cạnh dài ≤ 1.280 px) được đóng dấu nơi làm việc + tọa độ + giờ thiết bị.
+2. **Bắt buộc bật GPS và đứng trong hàng rào công ty** (xem dưới). Ngoài vùng hoặc GPS kém
+   chính xác thì không chụp được.
+3. Ngay khi mở màn chấm công, app **tải sẵn** bộ nhận diện (Human) và ảnh hồ sơ. Nút chụp chỉ
+   bật khi bộ nhận diện đã sẵn sàng; lỗi tải có nút "Thử lại".
+4. Camera trước mở ngay trong app (không chọn ảnh từ thư viện). Chụp 1 ảnh → máy so với ảnh
+   hồ sơ trên ảnh gốc (chưa đóng dấu), tối đa 30 giây.
+5. **Chỉ ghi nhận khi khớp** (điểm giống ≥ 0,55 — ngưỡng cũ, không hạ). Không thấy mặt,
+   không khớp hoặc lỗi → hiện lý do, nút "Ghi nhận" bị khoá, phải chụp lại.
+6. Ảnh JPEG 0,82 (cạnh dài ≤ 1.280 px) được đóng dấu nơi làm việc + tọa độ + giờ thiết bị.
+
+## Hàng rào GPS
+
+- Cấu hình ở `api/wrangler.toml` `[vars]`: `CHECKIN_SITE_LAT`, `CHECKIN_SITE_LNG`,
+  `CHECKIN_RADIUS_METERS` (hiện 100 m), `CHECKIN_MAX_ACCURACY_METERS` (hiện 50 m),
+  `CHECKIN_SITE_NAME`. Thiếu cấu hình → máy chủ từ chối chấm công (503).
+- Máy chủ tự tính khoảng cách (`checkin-location.ts`); client chỉ hiển thị trước.
+- Lượt ra ca lưu tọa độ riêng (`lat_out`, `lng_out`, `accuracy_out`, `workplace_out`).
 
 ## Gắn tài khoản với một điện thoại
 
 - App tạo một mã thiết bị ngẫu nhiên (`localStorage: hrm_device_id`) và gửi kèm mỗi lượt chấm.
 - Lượt chấm công đầu tiên gắn tài khoản với mã đó (`users.device_id`, `device_label`,
   `device_bound_at`). Các lượt sau từ máy khác bị từ chối (403) **trước khi lưu ảnh**.
-- Đổi máy, đổi trình duyệt, xoá dữ liệu trình duyệt, hoặc mở app từ biểu tượng ngoài màn hình
-  chính thay vì trình duyệt (iPhone lưu dữ liệu riêng) → mã mới → HR bấm **Gỡ gắn máy** ở màn
-  Tài khoản (PC) hoặc tab "TK NV" (HR mobile). Ghi `audit_log: unbind_device`.
-- Bản app cũ chưa gửi mã thiết bị bị từ chối với thông báo tải lại trang.
+- Đổi máy/trình duyệt/xoá dữ liệu trình duyệt → HR bấm **Gỡ gắn máy** ở màn Tài khoản (PC)
+  hoặc tab "TK NV" (HR mobile). Ghi `audit_log: unbind_device`.
 
 ## Máy chủ
 
-- Nhân viên lấy từ phiên đăng nhập; giờ/ngày lấy theo máy chủ (Asia/Ho_Chi_Minh).
-- Kiểm tra: GPS hợp lệ, loại vào/ra, mã thiết bị, điểm giống (nếu có) là số trong [0,1],
-  chữ ký JPEG/PNG ≤ 5 MB, kho ảnh R2 sẵn sàng.
-- Lưu điểm ảnh vào ở `checkins.face_similarity`, ảnh ra ở `face_similarity_out`.
-- Cờ (tính khi đọc): `match` (≥ 0,55 — ngưỡng cũ, không hạ), `mismatch` (< 0,55),
-  `unchecked` (máy không tính được).
-- Mỗi ngày giữ lần vào/ra đầu tiên, chặn ra trước vào, dọn ảnh khi ghi lỗi/trùng.
+- Nhân viên lấy từ phiên đăng nhập; giờ/ngày theo máy chủ (Asia/Ho_Chi_Minh).
+- Thứ tự kiểm tra (đều **trước khi lưu ảnh**): GPS + hàng rào → mã thiết bị → điểm khuôn mặt hợp lệ →
+  **điểm giống bắt buộc ≥ 0,55** (thiếu hoặc thấp → 403) → ảnh JPEG/PNG ≤ 5 MB → máy đã gắn.
+- Lưu: ảnh vào `face_similarity`, `face_real`, `face_live`; ảnh ra `face_similarity_out`,
+  `face_real_out`, `face_live_out` (migration `039_checkin_out_antispoof`).
+- Cờ (tính khi đọc): `match`; `suspect` (khớp nhưng điểm "ảnh thật" < 0,6 — nghi chụp lại ảnh/
+  màn hình); `mismatch`/`unchecked` chỉ còn ở dữ liệu cũ trước bản này.
 
-## HR đối chiếu
+## HR đối chiếu và công
 
-- Màn **Chấm công selfie**: cột "Đối chiếu ảnh hồ sơ" hiện cờ vào/ra; nút **Cần xem (n)** lọc
-  các lượt có cờ `mismatch`/`unchecked` chưa xác nhận.
-- "So với ảnh hồ sơ" mở ảnh hồ sơ – ảnh vào – ảnh ra cạnh nhau. HR (super/hr) bấm
-  **Đúng người** / **Không đúng người** (bắt buộc lý do) / Bỏ xác nhận
+- Màn **Chấm công selfie**: nút **Cần xem (n)** lọc các lượt có cờ `suspect` (và dữ liệu cũ
+  `mismatch`/`unchecked`) chưa xác nhận. "So với ảnh hồ sơ" mở ảnh hồ sơ – ảnh vào – ảnh ra.
+- HR bấm **Đúng người** / **Không đúng người** (bắt buộc lý do) / Bỏ xác nhận
   (`PUT /api/checkins/:id/review`, ghi `audit_log`).
-- Xác nhận chỉ ghi kết quả đối chiếu; **không tự sửa bảng công**. Bảng công vẫn do HR xác nhận.
+- Lượt bị **Không đúng người** bị loại khỏi số ngày công selfie của tháng (đồng bộ lại ngay).
+  Chỉ áp với bảng công nguồn selfie (`source = 'checkin'`) và chưa khoá; dữ liệu HR nhập tay
+  không bị đụng.
 
 ## Giới hạn cần hiểu đúng
 
-- Không còn kiểm tra người thật: có thể giơ ảnh/màn hình của người khác trước camera. Cần cầm
-  đúng điện thoại đã gắn + có GPS; ảnh chụp lại thường bị gắn cờ và HR xem.
+- Điểm khuôn mặt do **điện thoại tính rồi gửi lên**; máy chủ không chạy lại mô hình. Người rành
+  kỹ thuật có thể sửa request. Ảnh luôn được lưu để HR đối chiếu lại.
+- Máy quá yếu/trình duyệt không chạy được bộ nhận diện sẽ **không chấm công được** — HR nhập
+  công tay cho trường hợp này.
+- Giơ ảnh/màn hình người khác: thường bị điểm "ảnh thật" thấp → cờ `suspect` để HR xem, nhưng
+  không chắc chắn 100%.
 - App giả GPS trên Android không phát hiện được từ web.
-- Mã thiết bị nằm trong bộ nhớ trình duyệt — đủ để chặn đăng nhập tài khoản người khác trên
-  máy mình, không phải định danh phần cứng.
-- Chưa có hàng rào địa lý (bán kính quanh xưởng) vì chưa có tọa độ xưởng chuẩn.
+- Mã thiết bị nằm trong bộ nhớ trình duyệt — chặn đăng nhập tài khoản người khác trên máy mình,
+  không phải định danh phần cứng.

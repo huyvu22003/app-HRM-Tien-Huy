@@ -16,7 +16,8 @@ export async function syncCheckinsToAttendance(
   const statement = env.DB.prepare(
     `SELECT employee_id, COUNT(DISTINCT date) AS actual_days
      FROM checkins
-     WHERE substr(date, 1, 7) = ? AND time_in IS NOT NULL${employeeFilter}
+     WHERE substr(date, 1, 7) = ? AND time_in IS NOT NULL
+       AND COALESCE(review_status, '') <> 'rejected'${employeeFilter}
      GROUP BY employee_id`,
   );
   const { results } = employeeId
