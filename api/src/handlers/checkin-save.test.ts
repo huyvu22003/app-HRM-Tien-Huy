@@ -120,17 +120,27 @@ describe('official selfie check-in persistence', () => {
     await expect(saveCheckin(request(valid), f.env, 1)).rejects.toThrow('D1 failed');
     expect(f.remove).toHaveBeenCalledWith(f.put.mock.calls[0][0]);
   });
-  it('records the photo even when the phone could not compute a face score (HR reviews it)', async () => {
+  it('refuses a photo the phone could not compare with the profile photo, before storing it', async () => {
     const f = fixture();
     const res = await saveCheckin(request({ ...valid, faceSimilarity: undefined }), f.env, 1);
-    expect(res.status).toBe(201);
-    expect(await res.json()).toMatchObject({ flag: 'unchecked' });
+    expect(res.status).toBe(403);
+    expect(f.put).not.toHaveBeenCalled();
   });
-  it('records a low-scoring photo and flags it instead of blocking attendance', async () => {
+  it('refuses a face that does not match the profile photo, before storing it', async () => {
     const f = fixture();
     const res = await saveCheckin(request({ ...valid, faceSimilarity: 0.3 }), f.env, 1);
+    expect(res.status).toBe(403);
+    expect(f.put).not.toHaveBeenCalled();
+  });
+  it('records a matching face with a low anti-spoof score but flags it as suspect', async () => {
+    const f = fixture();
+    const res = await saveCheckin(request({ ...valid, faceSimilarity: 0.8, faceReal: 0.2, faceLive: 0.9 }), f.env, 1);
     expect(res.status).toBe(201);
-    expect(await res.json()).toMatchObject({ flag: 'mismatch' });
+    expect(await res.json()).toMatchObject({ flag: 'suspect' });
+  });
+  it('rejects a malformed anti-spoof score', async () => {
+    const f = fixture();
+    expect((await saveCheckin(request({ ...valid, faceReal: 'x' }), f.env, 1)).status).toBe(400);
   });
   it('binds the account to the first phone and refuses other phones before storing a photo', async () => {
     const f = fixture();

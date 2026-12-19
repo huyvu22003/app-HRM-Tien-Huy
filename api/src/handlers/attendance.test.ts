@@ -126,10 +126,12 @@ describe("lead department access", () => {
 describe("syncCheckinsToAttendance", () => {
   it("creates monthly attendance from distinct selfie check-in days", async () => {
     let upsertSql = "";
+    let countSql = "";
     let upsertBindings: unknown[] = [];
     const db = {
       prepare(sql: string) {
         if (sql.includes("COUNT(DISTINCT date)")) {
+          countSql = sql;
           return {
             bind: () => ({ all: async () => ({ results: [{ employee_id: 18, actual_days: 4 }] }) }),
           };
@@ -147,5 +149,7 @@ describe("syncCheckinsToAttendance", () => {
     expect(upsertSql).toContain("attendance.source = 'checkin'");
     expect(upsertSql).toContain("attendance.locked = 0");
     expect(upsertBindings).toEqual([18, "2026-12", 4]);
+    expect(countSql).toContain("review_status");
+    expect(countSql).toContain("'rejected'");
   });
 });

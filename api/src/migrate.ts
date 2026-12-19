@@ -490,6 +490,14 @@ const STEPS: { id: string; run: (env: Env) => Promise<void> }[] = [
       await addColumn(env, "attendance", "source", "TEXT DEFAULT 'manual'");
     },
   },
+  {
+    // Điểm chống ảnh giả cho lượt ra ca (lượt vào dùng face_real/face_live có sẵn).
+    id: "039_checkin_out_antispoof",
+    run: async (env) => {
+      await addColumn(env, "checkins", "face_real_out", "REAL");
+      await addColumn(env, "checkins", "face_live_out", "REAL");
+    },
+  },
 ];
 
 /** Áp các bước migrate còn thiếu (một lần cho mỗi isolate). */

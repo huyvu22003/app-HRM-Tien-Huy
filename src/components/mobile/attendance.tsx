@@ -28,14 +28,22 @@ import { FaceGuide } from './face-guide';
 
 /** Ngưỡng giống ảnh hồ sơ để không gắn cờ (giữ như máy chủ). */
 const MATCH_THRESHOLD = 0.55;
-/** Thời gian tối đa chờ đối chiếu nền trước khi gửi (máy yếu thì gửi không điểm). */
-const MATCH_BUDGET_MS = 12000;
+/** Thời gian tối đa cho một lần đối chiếu ảnh vừa chụp (mô hình đã tải sẵn). */
+const MATCH_BUDGET_MS = 30000;
 
 const WORKPLACE = "Xưởng Cơ khí Tiến Huy — Xưởng A";
 type Geo = { lat: number; lng: number; acc: number } | null;
 type Step = "capture" | "confirm" | "done";
 /** Đối chiếu ảnh hồ sơ chạy nền sau khi chụp — không bao giờ chặn chấm công. */
-type Match = { status: "pending" | "done" | "failed"; similarity: number | null };
+/**
+ * Kết quả đối chiếu ảnh vừa chụp với ảnh hồ sơ — BẮT BUỘC khớp mới được ghi nhận.
+ * noface: không thấy đúng một khuôn mặt rõ; error: máy không chạy được bộ đối chiếu.
+ */
+type Match =
+  | { status: "pending" }
+  | { status: "done"; similarity: number; real: number; live: number }
+  | { status: "noface" | "error"; message: string };
+type Engine = { status: "loading" } | { status: "ready"; reference: number[] } | { status: "error"; message: string };
 
 function fmtCoord(lat: number, lng: number) {
   const ns = lat >= 0 ? "N" : "S";
@@ -119,13 +127,29 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   });
 }
 
-/** Chấm điểm giống ảnh hồ sơ cho ảnh vừa chụp; null nếu máy không tính được. */
-async function scoreAgainstProfile(canvas: HTMLCanvasElement, referencePhotoUrl: string): Promise<number | null> {
-  const { analyzeLiveFace, loadReferenceDescriptor } = await import("@/lib/face-verification");
-  const reference = await loadReferenceDescriptor(referencePhotoUrl);
+/** Tải mô hình + đặc trưng ảnh hồ sơ (gọi ngay khi mở màn để lúc chụp không phải chờ). */
+async function prepareProfile(referencePhotoUrl: string): Promise<number[]> {
+  const { loadReferenceDescriptor } = await import("@/lib/face-verification");
+  try {
+    return await loadReferenceDescriptor(referencePhotoUrl);
+  } catch (e) {
+    // Lỗi phân tích ảnh hồ sơ (không thấy mặt) là việc của Nhân sự, không phải người chụp.
+    if (e instanceof Error && e.message.startsWith("Ảnh mẫu")) {
+      throw new Error("Ảnh hồ sơ của bạn chưa nhận ra khuôn mặt. Nhờ Nhân sự cập nhật ảnh hồ sơ rõ mặt, nhìn thẳng.");
+    }
+    throw e;
+  }
+}
+
+/** Đối chiếu ảnh vừa chụp (chưa đóng dấu) với đặc trưng ảnh hồ sơ. */
+async function matchSnapshot(canvas: HTMLCanvasElement, reference: number[]): Promise<Match> {
+  const { analyzeLiveFace } = await import("@/lib/face-verification");
   const result = await analyzeLiveFace(canvas, reference, true);
-  if (!result.face || !Number.isFinite(result.similarity) || result.similarity < 0 || result.similarity > 1) return null;
-  return result.similarity;
+  const sane = (n: number) => Number.isFinite(n) && n >= 0 && n <= 1;
+  if (!result.face || !sane(result.similarity)) {
+    return { status: "noface", message: "Không thấy rõ đúng một khuôn mặt. Nhìn thẳng camera, đủ sáng, chỉ một người trong khung rồi chụp lại." };
+  }
+  return { status: "done", similarity: result.similarity, real: sane(result.real) ? result.real : 0, live: sane(result.live) ? result.live : 0 };
 }
 
 function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, locationPolicy, testMode = false }: { go: Go; today: ApiCheckin | null; refetchToday: () => void; referencePhotoUrl: string; locationPolicy?: CheckinLocationPolicy | null; testMode?: boolean }) {
@@ -144,8 +168,20 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [savedMode, setSavedMode] = useState<'in' | 'out' | null>(null);
   const [savedFlag, setSavedFlag] = useState<CheckinFlag | null>(null);
-  const [match, setMatch] = useState<Match>({ status: "pending", similarity: null });
-  const matchPromiseRef = useRef<Promise<number | null> | null>(null);
+  const [match, setMatch] = useState<Match>({ status: "pending" });
+  const matchTokenRef = useRef(0);
+  const [engine, setEngine] = useState<Engine>({ status: "loading" });
+  const [engineAttempt, setEngineAttempt] = useState(0);
+
+  // Tải sẵn bộ đối chiếu khuôn mặt song song với GPS/camera.
+  useEffect(() => {
+    let alive = true;
+    setEngine({ status: "loading" });
+    withTimeout(prepareProfile(referencePhotoUrl).then((reference) => ({ status: "ready", reference }) as Engine, (e: unknown) => ({ status: "error", message: e instanceof Error ? e.message : "Không tải được bộ đối chiếu khuôn mặt." }) as Engine), 60000,
+      { status: "error", message: "Tải bộ đối chiếu khuôn mặt quá lâu. Kiểm tra mạng rồi bấm Thử lại." } as Engine)
+      .then((next) => { if (alive) setEngine(next); });
+    return () => { alive = false; };
+  }, [referencePhotoUrl, engineAttempt]);
   const geoWatchRef = useRef<number | null>(null);
   const [deviceLabel] = useState(() => describeDevice());
 
@@ -272,29 +308,26 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
     stopCam();
     setStep("confirm");
 
-    // Đối chiếu nền trên ảnh gốc (chưa đóng dấu). Lỗi/máy yếu → null.
-    setMatch({ status: "pending", similarity: null });
-    const promise = withTimeout(scoreAgainstProfile(raw, referencePhotoUrl), MATCH_BUDGET_MS, null);
-    matchPromiseRef.current = promise;
-    void promise.then((similarity) => {
-      if (matchPromiseRef.current !== promise) return;
-      setMatch({ status: similarity == null ? "failed" : "done", similarity });
-    });
+    // Đối chiếu ngay trên ảnh gốc (chưa đóng dấu). Phải khớp mới được ghi nhận.
+    setMatch({ status: "pending" });
+    const token = ++matchTokenRef.current;
+    if (engine.status !== "ready") { setMatch({ status: "error", message: "Bộ đối chiếu khuôn mặt chưa sẵn sàng." }); return; }
+    void withTimeout(matchSnapshot(raw, engine.reference).catch(() => ({ status: "error", message: "Máy không đối chiếu được ảnh này. Bấm Chụp lại." }) as Match), MATCH_BUDGET_MS,
+      { status: "error", message: "Đối chiếu quá lâu. Bấm Chụp lại." } as Match)
+      .then((result) => { if (matchTokenRef.current === token) setMatch(result); });
   }
 
   function retake() {
-    matchPromiseRef.current = null;
+    matchTokenRef.current += 1;
     setPhoto(null);
     setStep("capture");
   }
 
   async function record() {
-    if (!geo || !photo) return;
+    if (!geo || !photo || !matched || match.status !== "done") return;
     setSaving(true);
     setSaveErr(null);
     try {
-      // Chờ đối chiếu nền nếu còn đang chạy (đã có giới hạn thời gian).
-      const similarity = matchPromiseRef.current ? await matchPromiseRef.current : null;
       const result = await saveCheckin({
         type: mode,
         lat: geo.lat,
@@ -302,7 +335,9 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
         accuracy: geo.acc,
         workplace,
         photo,
-        faceSimilarity: similarity,
+        faceSimilarity: match.similarity,
+        faceReal: match.real,
+        faceLive: match.live,
         deviceId: getDeviceId(),
         deviceLabel,
       });
@@ -322,6 +357,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
     }
   }
 
+  const matched = match.status === "done" && match.similarity >= MATCH_THRESHOLD;
   const late = stamp && (savedMode ?? mode) === "in" ? lateMinutes(stamp.time) > 0 : false;
 
   if (step === "done") {
@@ -333,13 +369,13 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
             <div className="flex h-20 w-20 items-center justify-center rounded-full bg-[var(--color-success-bg)]"><Check size={40} className="text-[var(--color-success)]" /></div>
             <div className="mt-5 text-[19px] font-extrabold text-[var(--color-text-primary)]">{testMode ? 'Chấm thử thành công' : 'Chấm công hoàn thành'}</div>
             {testMode && <div className="mt-2 text-[12px] text-amber-800">Đã lưu vào Lịch sử thử, không tính công hoặc lương.</div>}
-            <div className="mt-1 text-[13px] font-semibold text-[var(--color-success)]">Đã lưu ảnh và vị trí GPS</div>
+            <div className="mt-1 text-[13px] font-semibold text-[var(--color-success)]">Khớp ảnh hồ sơ · đúng vị trí công ty</div>
             <div className={`${mono} mt-1 text-[15px] text-[var(--color-text-muted)]`}>Giờ {(savedMode ?? mode) === "out" ? "ra" : "vào"} {stamp?.time} · {todayLabel()}</div>
             <div className="mt-1 text-[12.5px] text-[var(--color-text-muted)]">{workplace}</div>
-            {savedFlag && savedFlag !== "match" && (
+            {savedFlag === "suspect" && (
               <div className="mt-3 flex items-start gap-2 rounded-[12px] bg-[var(--color-warning-bg)] p-3 text-left text-[12px] text-[var(--color-text-secondary)]">
                 <Info size={16} className="mt-0.5 flex-none text-[var(--color-warning)]" />
-                Ảnh đã được ghi nhận. Nhân sự sẽ đối chiếu lại với ảnh hồ sơ{savedFlag === "mismatch" ? " vì ảnh chưa giống ảnh hồ sơ" : ""}.
+                Ảnh đã được ghi nhận. Nhân sự sẽ xem lại ảnh này.
               </div>
             )}
             {photo && <img src={photo} alt="Ảnh chấm công" className="mt-6 w-full rounded-[16px]" />}
@@ -352,9 +388,12 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
 
   if (step === "confirm") {
     const matchText = match.status === "pending" ? "Đang đối chiếu…"
-      : match.status === "failed" ? "HR sẽ đối chiếu"
-      : `${Math.round((match.similarity ?? 0) * 100)}%`;
-    const matchOk = match.status === "done" && (match.similarity ?? 0) >= MATCH_THRESHOLD;
+      : match.status === "done" ? `${Math.round(match.similarity * 100)}%${matched ? "" : " · chưa khớp"}`
+      : "Chưa đối chiếu được";
+    const matchOk = matched;
+    const matchProblem = match.status === "done" && !matched
+      ? `Ảnh chưa khớp ảnh hồ sơ (cần ≥ ${Math.round(MATCH_THRESHOLD * 100)}%). Nhìn thẳng camera, bỏ khẩu trang/mũ, đủ sáng rồi chụp lại.`
+      : match.status === "noface" || match.status === "error" ? match.message : null;
     return (
       <div className="flex h-full flex-col bg-white">
         <MHeader title="Xác nhận chấm công" plain onBack={retake} />
@@ -369,16 +408,16 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
               <Row icon={<Smartphone size={18} className="text-[var(--color-accent)]" />} label="Điện thoại" value={deviceLabel} />
               <Row icon={<Clock size={18} className="text-[var(--color-accent)]" />} label={testMode ? 'Giờ thử' : mode === "out" ? 'Giờ ra' : 'Giờ vào'} value={testMode || mode === "out" ? stamp?.time || '—' : `${stamp?.time} · ${late ? "Trễ" : "Đúng giờ"}`} last />
             </MCard>
-            {match.status !== "pending" && !matchOk && (
-              <div className="flex items-start gap-2 rounded-[10px] bg-[var(--color-warning-bg)] px-3 py-2 text-[12px] text-[var(--color-text-secondary)]">
-                <AlertTriangle size={15} className="mt-0.5 flex-none text-[var(--color-warning)]" />
-                {match.status === "failed" ? "Máy chưa đối chiếu được ảnh." : "Ảnh chưa giống ảnh hồ sơ."} Bạn vẫn có thể ghi nhận — Nhân sự sẽ xem lại. Nếu ảnh tối/mờ, nên bấm Chụp lại.
+            {matchProblem && (
+              <div className="flex items-start gap-2 rounded-[10px] bg-[var(--color-danger-bg)] px-3 py-2 text-[12px] text-[var(--color-text-secondary)]">
+                <AlertTriangle size={15} className="mt-0.5 flex-none text-[var(--color-danger)]" />
+                <span>{matchProblem} Chưa khớp thì không ghi nhận được.</span>
               </div>
             )}
             {saveErr && <div className="rounded-[10px] bg-[var(--color-danger-bg)] px-3 py-2 text-[12px] text-[var(--color-danger)]">{saveErr}</div>}
             <div className="flex gap-2.5">
               <MButton tone="ghost" className="flex-1" onClick={retake} disabled={saving}><RotateCcw size={16} /> Chụp lại</MButton>
-              <MButton tone="success" className="flex-[2]" onClick={record} disabled={saving || !locationValid || !photo}>{saving ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />} {saving && match.status === "pending" ? "Đang hoàn tất…" : `Ghi nhận chấm công ${mode === "out" ? "ra" : "vào"}`}</MButton>
+              <MButton tone="success" className="flex-[2]" onClick={record} disabled={saving || !locationValid || !photo || !matched}>{saving || match.status === "pending" ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />} {match.status === "pending" ? "Đang đối chiếu…" : `Ghi nhận chấm công ${mode === "out" ? "ra" : "vào"}`}</MButton>
             </div>
           </div>
         </MBody>
@@ -442,13 +481,24 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
             )}
           </div>
 
-          <MButton onClick={capture} disabled={!locationValid || !camReady || !!camErr} tone={mode === "out" ? "success" : "accent"} className="h-[54px]">
+          <div className={`flex items-center gap-2.5 rounded-[13px] border p-3 ${engine.status === "ready" ? "border-[#cbe6d6] bg-[var(--color-success-bg)]" : engine.status === "error" ? "border-[#f0c9c4] bg-[var(--color-danger-bg)]" : "border-[#eadfc4] bg-[var(--color-warning-bg)]"}`}>
+            <div className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-white">
+              {engine.status === "loading" ? <Loader2 size={18} className="animate-spin text-[var(--color-warning)]" /> : <ScanFace size={18} className={engine.status === "ready" ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"} />}
+            </div>
+            <div className="flex-1">
+              <div className="text-[12.5px] font-bold text-[var(--color-text-secondary)]">{engine.status === "ready" ? "Sẵn sàng đối chiếu khuôn mặt" : engine.status === "loading" ? "Đang chuẩn bị đối chiếu khuôn mặt…" : "Chưa đối chiếu được khuôn mặt"}</div>
+              <div className="text-[11px] text-[var(--color-text-muted)]">{engine.status === "error" ? engine.message : engine.status === "loading" ? "Lần đầu có thể mất 10–30 giây." : `So với ${testMode ? "ảnh mẫu thử" : "ảnh hồ sơ"}, cần khớp ≥ ${Math.round(MATCH_THRESHOLD * 100)}%.`}</div>
+            </div>
+            {engine.status === "error" && <button type="button" onClick={() => setEngineAttempt((n) => n + 1)} className="rounded-[9px] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[var(--color-accent)] shadow-sm">Thử lại</button>}
+          </div>
+
+          <MButton onClick={capture} disabled={!locationValid || !camReady || !!camErr || engine.status !== "ready"} tone={mode === "out" ? "success" : "accent"} className="h-[54px]">
             {mode === "out" ? <LogOut size={22} /> : <Camera size={22} />} {`Chụp & chấm công ${mode === "out" ? "ra" : "vào"}`}
           </MButton>
 
           <div className="flex items-start gap-2 text-[12px] leading-snug text-[var(--color-text-muted)]">
             <Info size={16} className="mt-0.5 flex-none text-[var(--color-text-lighter)]" />
-            <span>Ảnh được lưu cùng giờ máy chủ và vị trí GPS, sau đó đối chiếu với {testMode ? 'ảnh mẫu thử' : 'ảnh hồ sơ'}. Tài khoản chỉ chấm công được trên <b>một điện thoại</b> — đổi máy hoặc xoá dữ liệu trình duyệt thì nhờ Nhân sự gỡ gắn máy.</span>
+            <span>Chỉ chấm công được khi <b>ở trong phạm vi công ty</b> và ảnh <b>khớp {testMode ? 'ảnh mẫu thử' : 'ảnh hồ sơ'}</b>. Ảnh được lưu cùng giờ máy chủ và vị trí GPS. Tài khoản chỉ chấm công được trên <b>một điện thoại</b> — đổi máy hoặc xoá dữ liệu trình duyệt thì nhờ Nhân sự gỡ gắn máy.</span>
           </div>
         </div>
       </MBody>
