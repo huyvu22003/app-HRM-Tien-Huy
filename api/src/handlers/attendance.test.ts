@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listAttendance, syncCheckinsToAttendance } from "./attendance";
+import { calculateDailyWorkHours, listAttendance, syncCheckinsToAttendance } from "./attendance";
 import { canAccessEmployee } from "./access-scope";
 
 describe("listAttendance staff scope", () => {
@@ -124,16 +124,32 @@ describe("lead department access", () => {
 });
 
 describe("syncCheckinsToAttendance", () => {
-  it("creates monthly attendance from distinct selfie check-in days", async () => {
+  it("calculates work hours with a 15-minute grace threshold and 30-minute steps", () => {
+    expect(calculateDailyWorkHours("07:30:00", "16:30:00")).toBe(8);
+    expect(calculateDailyWorkHours("07:44:00", "16:30:00")).toBe(8);
+    expect(calculateDailyWorkHours("07:45:00", "16:30:00")).toBe(7.5);
+    expect(calculateDailyWorkHours("08:01:00", "16:30:00")).toBe(7);
+    expect(calculateDailyWorkHours("07:30:00", "16:16:00")).toBe(8);
+    expect(calculateDailyWorkHours("07:30:00", "16:15:00")).toBe(7.5);
+    expect(calculateDailyWorkHours("07:45:00", "16:15:00")).toBe(7);
+    expect(calculateDailyWorkHours("12:30:00", "16:30:00")).toBe(3.5);
+    expect(calculateDailyWorkHours("07:00:00", "17:00:00")).toBe(8);
+    expect(calculateDailyWorkHours("07:30:00", null)).toBe(0);
+  });
+
+  it("creates monthly attendance from completed selfie work hours", async () => {
     let upsertSql = "";
     let countSql = "";
     let upsertBindings: unknown[] = [];
     const db = {
       prepare(sql: string) {
-        if (sql.includes("COUNT(DISTINCT date)")) {
+        if (sql.includes("SELECT employee_id, date, time_in, time_out")) {
           countSql = sql;
           return {
-            bind: () => ({ all: async () => ({ results: [{ employee_id: 18, actual_days: 4 }] }) }),
+            bind: () => ({ all: async () => ({ results: [
+              { employee_id: 18, date: "2026-12-01", time_in: "07:30:00", time_out: "16:30:00" },
+              { employee_id: 18, date: "2026-12-02", time_in: "07:45:00", time_out: "16:30:00" },
+            ] }) }),
           };
         }
         upsertSql = sql;
@@ -148,7 +164,7 @@ describe("syncCheckinsToAttendance", () => {
     await expect(syncCheckinsToAttendance({ DB: db } as never, "2026-12")).resolves.toBe(1);
     expect(upsertSql).toContain("attendance.source = 'checkin'");
     expect(upsertSql).toContain("attendance.locked = 0");
-    expect(upsertBindings).toEqual([18, "2026-12", 4]);
+    expect(upsertBindings).toEqual([18, "2026-12", 1.9375]);
     expect(countSql).toContain("review_status");
     expect(countSql).toContain("'rejected'");
   });

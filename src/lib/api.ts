@@ -499,6 +499,7 @@ export interface ApiAttendance {
   period: string;
   std_days: number;
   actual_days: number;
+  work_hours: number;
   pn: number;
   pb: number;
   vr: number;

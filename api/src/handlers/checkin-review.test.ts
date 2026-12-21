@@ -10,7 +10,12 @@ function fixture(remainingDays: number[]) {
         bind: () => ({
           run: async () => ({ meta: { changes: 1 } }),
           first: async () => ({ employee_id: 18, date: "2026-12-05" }),
-          all: async () => ({ results: remainingDays.map((d) => ({ employee_id: 18, actual_days: d })) }),
+          all: async () => ({ results: remainingDays.map((d) => ({
+            employee_id: 18,
+            date: `2026-12-${String(d).padStart(2, "0")}`,
+            time_in: "07:30:00",
+            time_out: "16:30:00",
+          })) }),
         }),
       };
     },
@@ -24,7 +29,7 @@ describe("HR review of a selfie check-in", () => {
   it("re-syncs monthly attendance so a rejected check-in no longer counts", async () => {
     const f = fixture([3]);
     expect((await reviewCheckin(req({ status: "rejected", note: "Người khác chụp" }), f.env, 7, 1)).status).toBe(200);
-    const count = f.sql.find((q) => q.includes("COUNT(DISTINCT date)"));
+    const count = f.sql.find((q) => q.includes("SELECT employee_id, date, time_in, time_out"));
     expect(count).toContain("'rejected'");
     expect(f.sql.some((q) => q.includes("INSERT INTO attendance"))).toBe(true);
   });

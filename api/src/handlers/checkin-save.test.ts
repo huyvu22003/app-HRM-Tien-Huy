@@ -25,8 +25,8 @@ function fixture() {
         throw new Error(`Unexpected query: ${sql}`);
       },
       all: async () => {
-        if (sql.includes('COUNT(DISTINCT date)')) {
-          return { results: row ? [{ employee_id: row.employee_id, actual_days: 1 }] : [] };
+        if (sql.includes('SELECT employee_id, date, time_in, time_out')) {
+          return { results: row ? [row] : [] };
         }
         throw new Error(`Unexpected list query: ${sql}`);
       },

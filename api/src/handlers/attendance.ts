@@ -3,9 +3,57 @@ import { json, error, readJson, getParams } from "../utils";
 import { replaceOvertimeDaily, type OtDay } from "./overtime";
 import { getActorEmployeeScope } from "./access-scope";
 
-type CheckinMonthCount = { employee_id: number; actual_days: number };
+type CheckinWorkday = {
+  employee_id: number;
+  date: string;
+  time_in: string | null;
+  time_out: string | null;
+};
 
-/** Tổng hợp ngày có chấm vào; không ghi đè dữ liệu HR hoặc kỳ đã khóa. */
+const SHIFT_START_MINUTES = 7 * 60 + 30;
+const LUNCH_START_MINUTES = 12 * 60;
+const LUNCH_END_MINUTES = 13 * 60;
+const SHIFT_END_MINUTES = 16 * 60 + 30;
+const DAILY_WORK_MINUTES = 8 * 60;
+
+function parseTimeMinutes(value: string | null): number | null {
+  if (!value) return null;
+  const match = /^(\d{2}):(\d{2})(?::\d{2})?$/.exec(value);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) return null;
+  return hour * 60 + minute;
+}
+
+function overlapMinutes(from: number, to: number, rangeFrom: number, rangeTo: number): number {
+  return Math.max(0, Math.min(to, rangeTo) - Math.max(from, rangeFrom));
+}
+
+function scheduledMinutesBetween(from: number, to: number): number {
+  if (to <= from) return 0;
+  return overlapMinutes(from, to, SHIFT_START_MINUTES, LUNCH_START_MINUTES)
+    + overlapMinutes(from, to, LUNCH_END_MINUTES, SHIFT_END_MINUTES);
+}
+
+function roundedPenaltyMinutes(minutes: number): number {
+  if (minutes < 15) return 0;
+  return Math.ceil(minutes / 30) * 30;
+}
+
+/** Ca 07:30-16:30, nghỉ trưa 60 phút; trễ/sớm từ 15 phút trừ theo nấc 30 phút. */
+export function calculateDailyWorkHours(timeIn: string | null, timeOut: string | null): number {
+  const inMinutes = parseTimeMinutes(timeIn);
+  const outMinutes = parseTimeMinutes(timeOut);
+  if (inMinutes == null || outMinutes == null || outMinutes <= inMinutes) return 0;
+
+  const lateMinutes = scheduledMinutesBetween(SHIFT_START_MINUTES, inMinutes);
+  const earlyMinutes = scheduledMinutesBetween(outMinutes, SHIFT_END_MINUTES);
+  const deductedMinutes = roundedPenaltyMinutes(lateMinutes) + roundedPenaltyMinutes(earlyMinutes);
+  return Math.max(0, DAILY_WORK_MINUTES - deductedMinutes) / 60;
+}
+
+/** Tổng hợp giờ chấm vào/ra thành ngày công; không ghi đè dữ liệu HR hoặc kỳ đã khóa. */
 export async function syncCheckinsToAttendance(
   env: Env,
   period: string,
@@ -14,27 +62,33 @@ export async function syncCheckinsToAttendance(
   if (!/^\d{4}-\d{2}$/.test(period)) return 0;
   const employeeFilter = employeeId ? " AND employee_id = ?" : "";
   const statement = env.DB.prepare(
-    `SELECT employee_id, COUNT(DISTINCT date) AS actual_days
+    `SELECT employee_id, date, time_in, time_out
      FROM checkins
      WHERE substr(date, 1, 7) = ? AND time_in IS NOT NULL
        AND COALESCE(review_status, '') <> 'rejected'${employeeFilter}
-     GROUP BY employee_id`,
+     ORDER BY employee_id, date`,
   );
   const { results } = employeeId
-    ? await statement.bind(period, employeeId).all<CheckinMonthCount>()
-    : await statement.bind(period).all<CheckinMonthCount>();
+    ? await statement.bind(period, employeeId).all<CheckinWorkday>()
+    : await statement.bind(period).all<CheckinWorkday>();
 
+  const daysByEmployee = new Map<number, number>();
   for (const row of results) {
-    const days = Number(row.actual_days ?? 0);
+    const hours = calculateDailyWorkHours(row.time_in, row.time_out);
+    daysByEmployee.set(row.employee_id, (daysByEmployee.get(row.employee_id) ?? 0) + hours / 8);
+  }
+
+  for (const [rowEmployeeId, rawDays] of daysByEmployee) {
+    const days = Number(rawDays.toFixed(4));
     await env.DB.prepare(
       `INSERT INTO attendance (employee_id, period, std_days, actual_days, kp, source)
        VALUES (?, ?, 26, ?, 0, 'checkin')
        ON CONFLICT(employee_id, period) DO UPDATE SET
          actual_days = excluded.actual_days
        WHERE attendance.source = 'checkin' AND attendance.locked = 0`,
-    ).bind(row.employee_id, period, days).run();
+    ).bind(rowEmployeeId, period, days).run();
   }
-  return results.length;
+  return daysByEmployee.size;
 }
 
 export async function listAttendance(
@@ -76,7 +130,13 @@ export async function listAttendance(
       ? await statement.bind(period, departmentId).all()
       : await statement.bind(period).all();
 
-  return json({ data: results, period });
+  return json({
+    data: results.map((row) => ({
+      ...row,
+      work_hours: Number((Number(row.actual_days ?? 0) * 8).toFixed(2)),
+    })),
+    period,
+  });
 }
 
 interface AttendanceUpdateBody {
