@@ -12,6 +12,8 @@ import { fetchNotifications } from "@/lib/api";
 import { useQuery } from "@/lib/hooks";
 import { HrMobileApp } from "./hr-mobile-app";
 import { useAppHistory } from "@/lib/use-app-history";
+import { useEffect } from "react";
+import { refreshPushSubscription } from "@/lib/push";
 
 const TABS: { key: MobileScreen; label: string; icon: typeof House }[] = [
   { key: "home", label: "Trang chủ", icon: House },
@@ -32,6 +34,8 @@ const TAB_OF: Record<MobileScreen, MobileScreen> = {
 
 export function MobileApp() {
   const { user } = useAuth();
+  // Máy đã bật nhắc: gắn lại đăng ký cho đúng tài khoản đang đăng nhập.
+  useEffect(() => { if (user?.id) refreshPushSubscription().catch(() => undefined); }, [user?.id]);
   if (user?.role === "hr") return <HrMobileApp />;
   if (user?.role === "director") return <HrMobileApp mode="director" />;
   return <StaffMobileApp />;
@@ -45,6 +49,14 @@ function StaffMobileApp() {
   const unread = notificationData?.unread ?? 0;
   const isManager = user?.role === "super" || user?.role === "lead";
   const go: Go = (s, options) => options?.back ? back(s) : navigate(s, { replace: options?.replace });
+  // Bấm vào thông báo nhắc chấm công (/?open=checkin) → mở thẳng màn chấm công.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("open") !== "checkin") return;
+    url.searchParams.delete("open");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    navigate("checkin");
+  }, [navigate]);
   const showTabs = TAB_SCREENS.includes(screen);
   const activeTab = TAB_OF[screen];
 

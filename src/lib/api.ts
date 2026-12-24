@@ -1371,3 +1371,21 @@ export interface ApiDashAttendancePoint {
 export function fetchDashboard(period: string) {
   return api.get<ApiDashboard>(`/dashboard?period=${encodeURIComponent(period)}`);
 }
+
+// --- Nhắc chấm công (thông báo đẩy) ---
+
+export function fetchPushPublicKey() {
+  return api.get<{ enabled: boolean; publicKey: string | null }>("/push/public-key");
+}
+
+export function savePushSubscription(subscription: PushSubscriptionJSON, userAgent: string) {
+  return api.post<{ success: boolean }>("/push/subscribe", { subscription, userAgent });
+}
+
+export function removePushSubscription(endpoint: string) {
+  return api.post<{ success: boolean }>("/push/unsubscribe", { endpoint });
+}
+
+export function sendTestPush() {
+  return api.post<{ success: boolean; sent: number }>("/push/test");
+}

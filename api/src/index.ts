@@ -17,6 +17,8 @@ import { listAttendance, updateAttendance, importAttendance, listAttendancePerio
 import { getTodayCheckin, saveCheckin, serveCheckinPhoto, listCheckins, reviewCheckin } from "./handlers/checkin";
 import { uploadItTestReference, listItSelfieTests, deleteItSelfieTests } from './handlers/it-selfie-test';
 import { getNotifications } from "./handlers/notifications";
+import { getPushPublicKey, subscribePush, unsubscribePush, testPush } from "./handlers/push";
+import { runCheckinReminders } from "./handlers/checkin-reminders";
 import { getDashboard } from "./handlers/dashboard";
 import { listReports, createReport, verifyReport } from "./handlers/reports";
 import { listOvertimeDaily, saveOvertimeDaily } from "./handlers/overtime";
@@ -90,6 +92,7 @@ const AUTHZ: { m: string; re: RegExp; roles: readonly string[] }[] = [
   { m: "POST", re: /^\/api\/accounts\/special$/, roles: R_SUPER },
   { m: "POST", re: /^\/api\/accounts\/\d+\/unbind-device$/, roles: R_HR }, // gỡ điện thoại chấm công
   { m: "PUT", re: /^\/api\/checkins\/\d+\/review$/, roles: R_HR }, // HR đối chiếu ảnh chấm công
+  { m: "POST", re: /^\/api\/push\/(subscribe|unsubscribe|test)$/, roles: R_ALL }, // bật/tắt nhắc chấm công trên máy mình
 ];
 
 // Gác ĐỌC dữ liệu nhạy cảm ở backend (không chỉ ẩn trên giao diện). Route không
@@ -373,6 +376,10 @@ const worker = {
       // --- Notifications ---
       if (method === "GET" && pathname === "/api/dashboard") return withCors(await getDashboard(request, env, userId, userRole));
       if (method === "GET" && pathname === "/api/notifications") return withCors(await getNotifications(request, env, userId, userRole));
+      if (method === "GET" && pathname === "/api/push/public-key") return withCors(await getPushPublicKey(env));
+      if (method === "POST" && pathname === "/api/push/subscribe") return withCors(await subscribePush(request, env, userId));
+      if (method === "POST" && pathname === "/api/push/unsubscribe") return withCors(await unsubscribePush(request, env, userId));
+      if (method === "POST" && pathname === "/api/push/test") return withCors(await testPush(env, userId));
 
       // --- Files ---
       if (method === "POST" && pathname === "/api/files/upload") return withCors(await uploadFile(request, env));
@@ -387,6 +394,18 @@ const worker = {
       const message = err instanceof Error ? err.message : "Internal Server Error";
       return withCors(error(message, 500));
     }
+  },
+
+  /** Cron (api/wrangler.toml [triggers]): nhắc chấm công mỗi 5 phút. */
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil((async () => {
+      try {
+        await ensureSchema(env);
+        await runCheckinReminders(env);
+      } catch (err) {
+        console.error("checkin reminders failed", err);
+      }
+    })());
   },
 };
 

@@ -15,6 +15,9 @@ export interface Env {
   CHECKIN_RADIUS_METERS?: string;
   CHECKIN_MAX_ACCURACY_METERS?: string;
   CHECKIN_SITE_NAME?: string;
+  /** JWK P-256 (d, x, y) ký VAPID — secret, tạo trong GitHub Actions. */
+  VAPID_PRIVATE_JWK?: string;
+  VAPID_SUBJECT?: string;
 }
 
 export interface AuthUser {
