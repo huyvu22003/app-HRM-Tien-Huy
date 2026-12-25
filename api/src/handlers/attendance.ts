@@ -2,6 +2,7 @@ import type { Env } from "../middleware/auth";
 import { json, error, readJson, getParams } from "../utils";
 import { replaceOvertimeDaily, type OtDay } from "./overtime";
 import { getActorEmployeeScope } from "./access-scope";
+import { calculateDailyWorkHours } from "../../../src/lib/work-time";
 
 type CheckinWorkday = {
   employee_id: number;
@@ -10,48 +11,7 @@ type CheckinWorkday = {
   time_out: string | null;
 };
 
-const SHIFT_START_MINUTES = 7 * 60 + 30;
-const LUNCH_START_MINUTES = 12 * 60;
-const LUNCH_END_MINUTES = 13 * 60;
-const SHIFT_END_MINUTES = 16 * 60 + 30;
-const DAILY_WORK_MINUTES = 8 * 60;
-
-function parseTimeMinutes(value: string | null): number | null {
-  if (!value) return null;
-  const match = /^(\d{2}):(\d{2})(?::\d{2})?$/.exec(value);
-  if (!match) return null;
-  const hour = Number(match[1]);
-  const minute = Number(match[2]);
-  if (hour > 23 || minute > 59) return null;
-  return hour * 60 + minute;
-}
-
-function overlapMinutes(from: number, to: number, rangeFrom: number, rangeTo: number): number {
-  return Math.max(0, Math.min(to, rangeTo) - Math.max(from, rangeFrom));
-}
-
-function scheduledMinutesBetween(from: number, to: number): number {
-  if (to <= from) return 0;
-  return overlapMinutes(from, to, SHIFT_START_MINUTES, LUNCH_START_MINUTES)
-    + overlapMinutes(from, to, LUNCH_END_MINUTES, SHIFT_END_MINUTES);
-}
-
-function roundedPenaltyMinutes(minutes: number): number {
-  if (minutes < 15) return 0;
-  return Math.ceil(minutes / 30) * 30;
-}
-
-/** Ca 07:30-16:30, nghỉ trưa 60 phút; trễ/sớm từ 15 phút trừ theo nấc 30 phút. */
-export function calculateDailyWorkHours(timeIn: string | null, timeOut: string | null): number {
-  const inMinutes = parseTimeMinutes(timeIn);
-  const outMinutes = parseTimeMinutes(timeOut);
-  if (inMinutes == null || outMinutes == null || outMinutes <= inMinutes) return 0;
-
-  const lateMinutes = scheduledMinutesBetween(SHIFT_START_MINUTES, inMinutes);
-  const earlyMinutes = scheduledMinutesBetween(outMinutes, SHIFT_END_MINUTES);
-  const deductedMinutes = roundedPenaltyMinutes(lateMinutes) + roundedPenaltyMinutes(earlyMinutes);
-  return Math.max(0, DAILY_WORK_MINUTES - deductedMinutes) / 60;
-}
+export { calculateDailyWorkHours };
 
 /** Tổng hợp giờ chấm vào/ra thành ngày công; không ghi đè dữ liệu HR hoặc kỳ đã khóa. */
 export async function syncCheckinsToAttendance(

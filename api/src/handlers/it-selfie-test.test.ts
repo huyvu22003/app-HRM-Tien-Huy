@@ -70,8 +70,9 @@ describe('isolated IT selfie mode', () => {
   it('rejects non-finite, out-of-range GPS, fake scores and malformed images', () => {
     for (const patch of [{ lat: NaN }, { lat: 91 }, { lng: -181 }, { faceLive: Infinity }, { faceReal: 2 }, { faceSimilarity: -0.2 }]) expect(validateTestInput({ ...valid, ...patch })).not.toBeNull();
     expect(validateTestInput(valid)).toBeNull();
-    // Ảnh không tính được điểm vẫn được lưu để đối chiếu sau.
-    expect(validateTestInput({ ...valid, faceSimilarity: undefined, faceReal: undefined, faceLive: undefined })).toBeNull();
+    // Chấm thử dùng đúng quy tắc chấm thật: thiếu điểm hoặc không khớp ảnh mẫu → từ chối.
+    expect(validateTestInput({ ...valid, faceSimilarity: undefined, faceReal: undefined, faceLive: undefined })).toMatch(/chưa đối chiếu/);
+    expect(validateTestInput({ ...valid, faceSimilarity: 0.4 })).toMatch(/không khớp/);
     expect(decodeTestPhoto(image)).not.toBeNull();
     expect(decodeTestPhoto('data:image/jpeg;base64,YWJjZA==')).toBeNull();
     expect(decodeTestPhoto('data:text/html;base64,YWJjZA==')).toBeNull();

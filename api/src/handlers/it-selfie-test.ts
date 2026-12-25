@@ -1,6 +1,6 @@
 import type { Env } from '../middleware/auth';
 import { error, json, readJson } from '../utils';
-import { parseFaceScore } from './checkin-validation';
+import { parseFaceScore, requireFaceMatch } from './checkin-validation';
 
 type Tester = { id: number; phone: string; role: string; active: number; photo_url?: string | null };
 type TestPhoto = { bytes: Uint8Array; type: string; ext: string };
@@ -40,9 +40,10 @@ export function decodeTestPhoto(photo: unknown, maxBytes = MAX_IMAGE_BYTES): Tes
 export function validateTestInput(body: Record<string, unknown>): string | null {
   if (body.type !== 'in' && body.type !== 'out') return 'Chọn chấm thử vào hoặc ra.';
   if (typeof body.lat !== 'number' || !Number.isFinite(body.lat) || Math.abs(body.lat) > 90 || typeof body.lng !== 'number' || !Number.isFinite(body.lng) || Math.abs(body.lng) > 180) return 'Cần vị trí GPS hợp lệ để chấm thử.';
-  // Chụp – lưu – đối chiếu sau: điểm khuôn mặt có thể trống (máy không tính được).
   if (['faceSimilarity', 'faceReal', 'faceLive'].some(k => parseFaceScore(body[k]) === 'invalid')) return 'Kết quả kiểm tra khuôn mặt không hợp lệ.';
-  return null;
+  // Chấm thử dùng ĐÚNG quy tắc chấm thật: phải khớp ảnh mẫu (≥ ngưỡng chung).
+  const score = parseFaceScore(body.faceSimilarity);
+  return requireFaceMatch(score === 'invalid' ? null : score);
 }
 
 const prefix = (id: number) => `it-selfie-test-${id}/`;
