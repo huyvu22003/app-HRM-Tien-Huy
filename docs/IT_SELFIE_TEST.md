@@ -12,7 +12,7 @@ Chế độ thử này chỉ dành cho tài khoản IT đã được Huy yêu c�
 
 1. Chọn **Ảnh mẫu → Chụp ảnh mẫu bằng camera**, cho phép camera, nhìn chính diện rồi bấm **Chụp ảnh mẫu**. Kiểm tra ảnh, có thể **Chụp lại ảnh mẫu**, rồi bấm **Lưu ảnh mẫu thử**. Vẫn có thể chọn một ảnh có sẵn nếu muốn.
 2. Chọn **Chấm thử**, cho phép camera và vị trí khi trình duyệt hỏi.
-3. Bật GPS, nhìn thẳng camera rồi bấm **Chụp & chấm công**. Màn xác nhận hiện điểm giống ảnh mẫu (chạy nền, có thể "HR sẽ đối chiếu" nếu máy không tính được); bấm ghi nhận. Không còn thử thách chớp mắt/quay đầu (xem `docs/attendance-face-verification.md`). Nếu ảnh mẫu bị báo chưa rõ, chụp lại ảnh mẫu ở chỗ đủ sáng.
+3. Bật GPS, nhìn thẳng camera rồi bấm **Chụp & chấm công**. Màn xác nhận hiện điểm giống ảnh mẫu; **chỉ ghi nhận được khi khớp ≥ 55%** — cùng quy tắc với chấm công thật (máy chủ cũng chặn). Không còn thử thách chớp mắt/quay đầu (xem `docs/attendance-face-verification.md`). Nếu ảnh mẫu bị báo chưa rõ, chụp lại ảnh mẫu ở chỗ đủ sáng.
 4. Khi thấy **Chấm thử thành công**, chọn **Lịch sử thử** để xem giờ, tỷ lệ khớp và mở ảnh vừa chụp.
 5. Có thể quay lại **Chấm thử** để thử chấm ra. Mỗi ngày lưu một lượt vào và một lượt ra; gửi trùng không ghi đè lượt đã có.
 
@@ -33,4 +33,4 @@ Chọn **Lịch sử thử → Xóa toàn bộ dữ liệu thử → Xác nhận
 - Giữ nguyên ngưỡng đối chiếu và kiểm tra người thật; không bỏ qua kiểm tra để cho qua nhanh hơn. Phát hiện nhiều khuôn mặt không được xác nhận.
 - Thời gian nghỉ giữa hai lần xử lý giảm từ 450ms xuống 120ms; chưa phải cam kết về thời gian nhận diện trên điện thoại thật.
 - Không sửa đường ghi công, cách tính công/lương hoặc quyền mở tính năng.
-- Trước khi bàn giao: thử 10 lượt tại chỗ sáng và 10 lượt tại chỗ thường dùng, ghi lại số lần thành công và thời gian chờ. Thử người khác chụp và ảnh chụp lại từ màn hình để xem điểm giống có bị gắn cờ hay không; đây là đối chiếu sau, không phải chống giả mạo tuyệt đối.
+- Trước khi bàn giao: thử 10 lượt tại chỗ sáng và 10 lượt tại chỗ thường dùng, ghi lại số lần thành công và thời gian chờ. Thử người khác chụp và ảnh chụp lại từ màn hình để xem có bị chặn (không khớp) hoặc gắn cờ "Nghi ảnh chụp lại" hay không; đây không phải chống giả mạo tuyệt đối.

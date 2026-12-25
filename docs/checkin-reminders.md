@@ -8,7 +8,7 @@
   → HR bấm **Gỡ gắn máy** một lần.
 - Bấm vào thông báo → mở thẳng màn chấm công (`/?open=checkin`).
 
-## Lịch nhắc (giờ Việt Nam, ca hành chính 07:30–16:30, Thứ 2 – Thứ 7)
+## Lịch nhắc (giờ Việt Nam, Thứ 2 – Thứ 7; khung giờ tính từ giờ ca trong `src/lib/work-time.ts`)
 | Loại | Khung giờ | Điều kiện |
 |---|---|---|
 | `in_before` | 07:10–07:30 | chưa chấm vào |

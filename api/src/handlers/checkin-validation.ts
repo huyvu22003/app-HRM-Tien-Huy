@@ -7,10 +7,9 @@
  * Lưu ý: điểm do máy người dùng tính và gửi lên; máy chủ không chạy lại mô hình.
  */
 
-/** Ngưỡng giống ảnh hồ sơ để được ghi nhận (giữ nguyên ngưỡng cũ 0.55). */
-export const FACE_MATCH_THRESHOLD = 0.55;
-/** Ngưỡng điểm "ảnh thật" (chống ảnh chụp lại màn hình/ảnh in) — dưới mức này gắn cờ. */
-export const FACE_REAL_THRESHOLD = 0.6;
+import { FACE_MATCH_THRESHOLD, FACE_REAL_THRESHOLD, faceMatchError } from "../../../src/lib/checkin-rules";
+
+export { FACE_MATCH_THRESHOLD, FACE_REAL_THRESHOLD };
 
 /** Điểm do máy người dùng gửi: số 0..1, hoặc null/undefined = không đo được. */
 export function parseFaceScore(value: unknown): number | null | "invalid" {
@@ -37,9 +36,7 @@ export function checkinFlag(photoKey: string | null, score: number | null | unde
 
 /** Lỗi nếu ảnh chưa đủ điều kiện ghi nhận (thiếu điểm hoặc không khớp ảnh hồ sơ). */
 export function requireFaceMatch(score: number | null): string | null {
-  if (score == null) return "Máy chưa đối chiếu được khuôn mặt với ảnh hồ sơ. Vui lòng tải lại trang và chụp lại.";
-  if (score < FACE_MATCH_THRESHOLD) return "Khuôn mặt không khớp ảnh hồ sơ. Vui lòng chụp lại rõ mặt.";
-  return null;
+  return faceMatchError(score);
 }
 
 /** Nhãn ngắn mô tả máy (hiển thị cho HR), cắt gọn, bỏ ký tự lạ. */

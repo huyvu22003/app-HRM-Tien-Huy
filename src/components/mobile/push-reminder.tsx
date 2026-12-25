@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { BellRing, BellOff, Loader2, Share, SquarePlus, Send } from "lucide-react";
 import { disablePush, enablePush, getPushState, type PushState } from "@/lib/push";
 import { sendTestPush } from "@/lib/api";
+import { reminderSummary } from "@/lib/work-time";
 import { MCard, MButton } from "./primitives";
 
 const STATE_TEXT: Record<PushState, string> = {
@@ -52,7 +53,7 @@ export function PushReminderCard() {
         Nhắc chấm công
       </div>
       <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--color-text-secondary)]">
-        Nhắc lúc 7:10–7:30 nếu chưa chấm vào, sau 7:45 nếu vẫn chưa chấm, và sau 16:45 nếu chưa chấm ra. Không nhắc Chủ nhật và ngày nghỉ phép đã duyệt.
+        {reminderSummary()}
       </p>
       <p className="mt-2 text-[12.5px] font-medium text-[var(--color-text-secondary)]" data-testid="push-state">
         {state ? STATE_TEXT[state] : "Đang kiểm tra…"}

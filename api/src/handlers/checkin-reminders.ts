@@ -1,9 +1,11 @@
 import type { Env } from "../middleware/auth";
 import { deliver } from "./push";
 import type { PushMessage } from "./web-push";
+import { REMINDER_WINDOWS as W, WORK_END, WORK_START } from "../../../src/lib/work-time";
 
 /**
- * Nhắc chấm công (giai đoạn 1: ca hành chính 07:30–16:30 cho mọi nhân viên).
+ * Nhắc chấm công (giai đoạn 1: một ca hành chính cho mọi nhân viên — giờ ca và khung
+ * nhắc lấy từ src/lib/work-time.ts).
  * Cron chạy mỗi 5 phút; mỗi loại nhắc gửi tối đa 1 lần/người/ngày (bảng push_reminder_log).
  * Bỏ qua Chủ nhật và ngày có đơn nghỉ đã duyệt. Chỉ gửi cho máy đã bật nhắc.
  */
@@ -12,12 +14,13 @@ export type ReminderKind = "in_before" | "in_late" | "out";
 
 interface Window { kind: ReminderKind; from: number; to: number; message: PushMessage }
 
-const hm = (h: number, m: number) => h * 60 + m;
+const start = WORK_START.replace(/^0/, "");
+const end = WORK_END.replace(/^0/, "");
 
 export const REMINDER_WINDOWS: Window[] = [
-  { kind: "in_before", from: hm(7, 10), to: hm(7, 30), message: { title: "Sắp vào ca 7:30", body: "Bạn chưa chấm công vào hôm nay. Mở app để chấm công.", url: "/?open=checkin", tag: "checkin-in" } },
-  { kind: "in_late", from: hm(7, 45), to: hm(9, 0), message: { title: "Bạn chưa chấm công vào", body: "Đã quá giờ vào ca 7:30. Chấm công ngay nếu bạn đang ở xưởng.", url: "/?open=checkin", tag: "checkin-in" } },
-  { kind: "out", from: hm(16, 45), to: hm(19, 0), message: { title: "Bạn chưa chấm công ra", body: "Đã qua giờ ra ca 16:30. Nhớ chấm công ra trước khi về.", url: "/?open=checkin", tag: "checkin-out" } },
+  { kind: "in_before", ...W.in_before, message: { title: `Sắp vào ca ${start}`, body: "Bạn chưa chấm công vào hôm nay. Mở app để chấm công.", url: "/?open=checkin", tag: "checkin-in" } },
+  { kind: "in_late", ...W.in_late, message: { title: "Bạn chưa chấm công vào", body: `Đã quá giờ vào ca ${start}. Chấm công ngay nếu bạn đang ở xưởng.`, url: "/?open=checkin", tag: "checkin-in" } },
+  { kind: "out", ...W.out, message: { title: "Bạn chưa chấm công ra", body: `Đã qua giờ ra ca ${end}. Nhớ chấm công ra trước khi về.`, url: "/?open=checkin", tag: "checkin-out" } },
 ];
 
 /** Số người tối đa mỗi lượt cron (giới hạn số request của Worker); phần còn lại để lượt sau. */

@@ -20,14 +20,13 @@ import {
 import { useQuery } from "@/lib/hooks";
 import { fetchTodayCheckin, saveCheckin, type ApiCheckin, type CheckinFlag, type CheckinLocationPolicy } from "@/lib/api";
 import { describeDevice, getDeviceId } from "@/lib/device-id";
-import { lateMinutes } from "@/lib/work-time";
+import { lateMinutes, latePenaltyMinutes } from "@/lib/work-time";
+import { FACE_MATCH_THRESHOLD as MATCH_THRESHOLD } from "@/lib/checkin-rules";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { type Go, todayLabel } from "./nav";
 import { ItSelfieTest } from './it-selfie-test';
 import { FaceGuide } from './face-guide';
 
-/** Ngưỡng giống ảnh hồ sơ để không gắn cờ (giữ như máy chủ). */
-const MATCH_THRESHOLD = 0.55;
 /** Thời gian tối đa cho một lần đối chiếu ảnh vừa chụp (mô hình đã tải sẵn). */
 const MATCH_BUDGET_MS = 30000;
 
@@ -358,7 +357,10 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
   }
 
   const matched = match.status === "done" && match.similarity >= MATCH_THRESHOLD;
-  const late = stamp && (savedMode ?? mode) === "in" ? lateMinutes(stamp.time) > 0 : false;
+  // Cùng quy tắc với bảng công: trễ dưới 15 phút chưa trừ công, từ 15 phút trừ theo nấc 30 phút.
+  const lateBy = stamp && (savedMode ?? mode) === "in" ? lateMinutes(stamp.time) : 0;
+  const latePenalty = stamp && (savedMode ?? mode) === "in" ? latePenaltyMinutes(stamp.time) : 0;
+  const lateText = lateBy <= 0 ? "Đúng giờ" : latePenalty > 0 ? `Trễ ${lateBy} phút · trừ ${latePenalty} phút công` : `Trễ ${lateBy} phút · chưa trừ công`;
 
   if (step === "done") {
     return (
@@ -406,7 +408,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
               <Row icon={match.status === "pending" ? <Loader2 size={18} className="animate-spin text-[var(--color-text-lighter)]" /> : <ScanFace size={18} className={matchOk ? "text-[var(--color-success)]" : "text-[var(--color-warning)]"} />} label={testMode ? 'Giống ảnh mẫu thử' : 'Giống ảnh hồ sơ'} value={matchText} ok={matchOk} />
               <Row icon={<LocateFixed size={18} className={locationValid ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"} />} label="Vị trí GPS" value={locationMessage} ok={locationValid} />
               <Row icon={<Smartphone size={18} className="text-[var(--color-accent)]" />} label="Điện thoại" value={deviceLabel} />
-              <Row icon={<Clock size={18} className="text-[var(--color-accent)]" />} label={testMode ? 'Giờ thử' : mode === "out" ? 'Giờ ra' : 'Giờ vào'} value={testMode || mode === "out" ? stamp?.time || '—' : `${stamp?.time} · ${late ? "Trễ" : "Đúng giờ"}`} last />
+              <Row icon={<Clock size={18} className="text-[var(--color-accent)]" />} label={testMode ? 'Giờ thử' : mode === "out" ? 'Giờ ra' : 'Giờ vào'} value={testMode || mode === "out" ? stamp?.time || '—' : `${stamp?.time} · ${lateText}`} last />
             </MCard>
             {matchProblem && (
               <div className="flex items-start gap-2 rounded-[10px] bg-[var(--color-danger-bg)] px-3 py-2 text-[12px] text-[var(--color-text-secondary)]">
