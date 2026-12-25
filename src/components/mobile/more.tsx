@@ -18,6 +18,7 @@ import {
 import { formatMoney, formatDate, getInitials } from "@/lib/utils";
 import { computeSalary } from "@/lib/salary-compute";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
+import { PushReminderCard } from "./push-reminder";
 import { type Go, currentPeriod, todayLabel } from "./nav";
 
 const ROLE_LABEL: Record<string, string> = { director: "Giám đốc", super: "Ban giám đốc", hr: "Nhân sự", lead: "Tổ trưởng", staff: "Nhân viên" };
@@ -426,6 +427,8 @@ export function MobileProfile({ menu }: { menu: ProfileMenuItem[] }) {
               ))}
             </MCard>
           )}
+
+          {user?.employeeId ? <PushReminderCard /> : null}
 
           <MCard className="px-4">
             <div className="flex items-center gap-2 pb-1 pt-3.5 text-[12px] font-bold uppercase tracking-wide text-[var(--color-text-lighter)]"><KeyRound size={14} /> Bảo mật</div>

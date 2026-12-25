@@ -17,6 +17,11 @@ binding = "STORAGE"
 bucket_name = "hrm-tien-huy-files"
 
 # JWT_SECRET được đặt qua `wrangler secret put JWT_SECRET` (không lưu trong repo).
+# Nhắc chấm công: chạy mỗi 5 phút (giờ UTC; logic tự đổi sang giờ Việt Nam).
+[triggers]
+crons = ["*/5 * * * *"]
+
+# VAPID_PRIVATE_JWK (khoá ký thông báo đẩy) là secret, do workflow deploy tự tạo 1 lần.
 [vars]
 CORS_ORIGIN = "*"
 CHECKIN_SITE_LAT = "10.9818129"
