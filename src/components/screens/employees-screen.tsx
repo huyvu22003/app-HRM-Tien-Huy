@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, Upload, Download, Plus, ChevronRight, ChevronLeft, Info, Loader2, Phone, Mail, Briefcase, MapPin } from "lucide-react";
 import ExcelJS from "exceljs";
-import { fetchEmployees, fetchDepartments, importEmployees, deleteEmployee, updateEmployee, type ApiEmployee, type ApiDepartment } from "@/lib/api";
+import { fetchAllEmployees, fetchDepartments, importEmployees, deleteEmployee, updateEmployee, type ApiEmployee, type ApiDepartment } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery, useMutation } from "@/lib/hooks";
 import { getInitials, cn, formatDate, formatMoney, seededRandom } from "@/lib/utils";
@@ -1058,6 +1058,16 @@ const matchesView = (e: ApiEmployee, view: EmpView) =>
   : view === "probation" ? isProbation(e)
   : !isResigned(e) && !isMaternity(e) && !isProbation(e);
 
+const resignMonthOf = (e: ApiEmployee) => {
+  const value = e.resign_date ?? "";
+  return /^\d{4}-\d{2}/.test(value) ? value.slice(0, 7) : "";
+};
+
+const formatMonthLabel = (period: string) => {
+  const [year, month] = period.split("-");
+  return `Tháng ${Number(month)}/${year}`;
+};
+
 /** 4 trạng thái làm việc — dùng cho chọn nhanh trong ô Trạng thái. */
 const STATUS_OPTIONS = ["Đang làm việc", "Nghỉ việc", "Nghỉ thai sản", "Thử việc"];
 
@@ -1100,6 +1110,7 @@ export function EmployeesScreen({ onNavigate }: { onNavigate: (screen: string, i
   const [dept, setDept] = useState("all");
   const [page, setPage] = useState(1);
   const [view, setView] = useState<EmpView>("active");
+  const [resignedMonth, setResignedMonth] = useState("all");
   const [colFilters, setColFilters] = useState<Record<string, string>>({});
   const [hoveredEmployee, setHoveredEmployee] = useState<ApiEmployee | null>(null);
   const [hoverRect, setHoverRect] = useState<DOMRect | null>(null);
@@ -1116,7 +1127,7 @@ export function EmployeesScreen({ onNavigate }: { onNavigate: (screen: string, i
   // Fetch the full list once; search, department, per-column filters, sorting
   // and pagination are all applied client-side so per-column filters work
   // across every row (not just the current page).
-  const employeeFetcher = useCallback(() => fetchEmployees({ page: 1, pageSize: 1000 }), []);
+  const employeeFetcher = useCallback(() => fetchAllEmployees(), []);
   const { data: empData, isLoading, refetch } = useQuery(employeeFetcher, []);
   const allItems = useMemo(() => empData?.data ?? [], [empData]);
 
@@ -1131,7 +1142,7 @@ export function EmployeesScreen({ onNavigate }: { onNavigate: (screen: string, i
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset page on filter change
     setPage(1);
-  }, [search, dept, colFilterKey]);
+  }, [search, dept, resignedMonth, colFilterKey]);
 
   // Helper dựng nhanh cột hồ sơ (text) và cột tiền (money) — đều ẩn mặc định.
   const textCol = (id: keyof ApiEmployee, label: string): ColumnDef<ApiEmployee> => ({
@@ -1433,6 +1444,9 @@ export function EmployeesScreen({ onNavigate }: { onNavigate: (screen: string, i
   const filtered = useMemo(() => {
     // Tách danh sách đang làm việc / đã nghỉ việc theo tab.
     let list: ApiEmployee[] = allItems.filter((e) => matchesView(e, view));
+    if (view === "resigned" && resignedMonth !== "all") {
+      list = list.filter((e) => resignMonthOf(e) === resignedMonth);
+    }
     if (search) {
       const q = search.toLowerCase();
       list = list.filter(
@@ -1467,10 +1481,17 @@ export function EmployeesScreen({ onNavigate }: { onNavigate: (screen: string, i
       list = [...list].sort(defaultEmployeeCompare);
     }
     return list;
-  }, [allItems, view, search, dept, colFilters, displayColumns, sortState]);
+  }, [allItems, view, resignedMonth, search, dept, colFilters, displayColumns, sortState]);
 
   const activeCount = useMemo(() => allItems.filter((e) => matchesView(e, "active")).length, [allItems]);
-  const resignedCount = useMemo(() => allItems.filter(isResigned).length, [allItems]);
+  const resignedMonths = useMemo(
+    () => Array.from(new Set(allItems.filter(isResigned).map(resignMonthOf).filter(Boolean))).sort().reverse(),
+    [allItems],
+  );
+  const resignedCount = useMemo(
+    () => allItems.filter((e) => isResigned(e) && (resignedMonth === "all" || resignMonthOf(e) === resignedMonth)).length,
+    [allItems, resignedMonth],
+  );
   const maternityCount = useMemo(() => allItems.filter(isMaternity).length, [allItems]);
   const probationCount = useMemo(() => allItems.filter(isProbation).length, [allItems]);
 
@@ -1737,6 +1758,20 @@ export function EmployeesScreen({ onNavigate }: { onNavigate: (screen: string, i
             className="h-9 w-full rounded-[8px] border border-[var(--color-border)] pl-8 pr-3 text-[13px] outline-none focus:border-[var(--color-accent)]"
           />
         </div>
+
+        {view === "resigned" && (
+          <select
+            value={resignedMonth}
+            onChange={(e) => setResignedMonth(e.target.value)}
+            aria-label="Chọn tháng nghỉ việc"
+            className="h-9 rounded-[8px] border border-[var(--color-border)] px-2.5 text-[13px] text-[var(--color-text-secondary)] outline-none"
+          >
+            <option value="all">Tất cả thời gian</option>
+            {resignedMonths.map((period) => (
+              <option key={period} value={period}>{formatMonthLabel(period)}</option>
+            ))}
+          </select>
+        )}
 
         <select
           value={dept}
