@@ -10,7 +10,7 @@ chặn chụp hộ.
 | Nội dung | File | Dùng bởi |
 |---|---|---|
 | Ngưỡng khớp 0,55 · ngưỡng "ảnh thật" 0,6 · thông báo lỗi khớp mặt | `src/lib/checkin-rules.ts` | màn chấm công, máy chủ chấm thật, chấm thử IT |
-| Giờ ca 7:30–16:30, nghỉ trưa 12:00–13:00, trễ/sớm < 15 phút không trừ, từ 15 phút trừ nấc 30 | `src/lib/work-time.ts` | tính công, dashboard, nhật ký, màn chấm công, lịch nhắc |
+| Giờ làm theo ca (mặc định Hành chính 7:30–16:30, nghỉ trưa 12:00–13:00; ca HR tạo, kể cả ca đêm), trễ/sớm < 15 phút không trừ, từ 15 phút trừ nấc 30 | `src/lib/work-time.ts` + `docs/work-shifts.md` | tính công, dashboard, nhật ký, màn chấm công, lịch nhắc |
 
 Màn chấm công hiện giờ vào theo cùng quy tắc với bảng công: "Đúng giờ", "Trễ N phút · chưa trừ
 công" (dưới 15 phút) hoặc "Trễ N phút · trừ M phút công". Chấm thử IT áp đúng quy tắc chấm thật

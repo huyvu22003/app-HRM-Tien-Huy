@@ -16,6 +16,7 @@ import { OrgScreen } from "@/components/screens/org-screen";
 import { AttendanceScreen } from "@/components/screens/attendance-screen";
 import { MyAttendanceScreen } from "@/components/screens/my-attendance-screen";
 import { CheckinLogScreen } from "@/components/screens/checkin-log-screen";
+import { ShiftRosterScreen } from "@/components/screens/shift-roster-screen";
 import { LeaveScreen } from "@/components/screens/leave-screen";
 import { SalaryScreen } from "@/components/screens/salary-screen";
 import { MobilePayslip } from "@/components/mobile/more";
@@ -94,6 +95,8 @@ function DesktopApp() {
         return user?.role === "staff" ? <MyAttendanceScreen /> : <AttendanceScreen />;
       case "checkin-log":
         return <CheckinLogScreen />;
+      case "shifts":
+        return <ShiftRosterScreen />;
       case "leave":
         return <LeaveScreen period={period} />;
       case "salary":

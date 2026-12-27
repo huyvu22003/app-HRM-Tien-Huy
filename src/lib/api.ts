@@ -616,6 +616,13 @@ export interface ApiCheckin {
   review_status?: "ok" | "rejected" | null;
   review_note?: string | null;
   reviewed_at?: string | null;
+  /** Ca tại lúc chấm (trống với lượt cũ → ca Hành chính). */
+  shift_code?: string | null;
+  shift_name?: string | null;
+  shift_start?: string | null;
+  shift_end?: string | null;
+  shift_break_start?: string | null;
+  shift_break_end?: string | null;
 }
 
 export interface CheckinLocationPolicy {
@@ -631,7 +638,11 @@ export type CheckinFlag = "match" | "mismatch" | "unchecked" | "suspect";
 
 /** Trạng thái chấm công hôm nay của người đăng nhập. */
 export function fetchTodayCheckin() {
-  return api.get<{ data: ApiCheckin | null; enabled: boolean; referencePhotoUrl: string | null; testMode?: boolean; locationPolicy?: CheckinLocationPolicy | null }>("/attendance/checkin/today");
+  return api.get<{
+    data: ApiCheckin | null; enabled: boolean; referencePhotoUrl: string | null; testMode?: boolean; locationPolicy?: CheckinLocationPolicy | null;
+    /** Ngày của ca đang chấm (ca đêm chấm ra sáng hôm sau vẫn là ngày hôm trước). */
+    workDate?: string; shift?: ApiShiftTimes | null; shiftSource?: ShiftSource;
+  }>("/attendance/checkin/today");
 }
 
 export function fetchItSelfieTests(date?: string) {
@@ -1388,4 +1399,85 @@ export function removePushSubscription(endpoint: string) {
 
 export function sendTestPush() {
   return api.post<{ success: boolean; sent: number }>("/push/test");
+}
+
+/* ---------------- Ca làm việc ---------------- */
+
+export type ShiftSource = "roster" | "default" | "office" | "sunday" | "roster_off";
+
+export interface ApiShiftTimes {
+  id: number | null;
+  code: string;
+  name: string;
+  start: string;
+  end: string;
+  breakStart?: string | null;
+  breakEnd?: string | null;
+}
+
+export interface ApiShift {
+  id: number;
+  code: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  break_start: string | null;
+  break_end: string | null;
+  active: number;
+}
+
+export interface ApiRosterEmployee {
+  id: number;
+  code: string;
+  name: string;
+  department_id: number | null;
+  department_name: string | null;
+  default_shift_id: number | null;
+}
+
+export interface ApiRosterCell { shift_id: number | null; off: boolean; source: ShiftSource }
+
+export interface ApiRoster {
+  from: string;
+  to: string;
+  dates: string[];
+  employees: ApiRosterEmployee[];
+  cells: Record<number, Record<string, ApiRosterCell>>;
+  shifts: ApiShift[];
+  canEdit: boolean;
+  canSetDefault: boolean;
+}
+
+/** Giá trị một ô xếp ca: theo ca mặc định, nghỉ, hoặc mã ca. */
+export type RosterValue = "default" | "off" | number;
+
+export interface ShiftInput { code?: string; name: string; start: string; end: string; breakStart?: string | null; breakEnd?: string | null; active?: boolean }
+
+export function fetchShifts() {
+  return api.get<{ data: ApiShift[] }>("/shifts");
+}
+
+export function createShift(input: ShiftInput) {
+  return api.post<{ success: boolean; id: number }>("/shifts", input);
+}
+
+export function updateShift(id: number, input: ShiftInput) {
+  return api.put<{ success: boolean }>(`/shifts/${id}`, input);
+}
+
+export function fetchRoster(from: string, days = 7, departmentId?: number | null) {
+  const dept = departmentId ? `&department_id=${departmentId}` : "";
+  return api.get<ApiRoster>(`/shift-roster?from=${encodeURIComponent(from)}&days=${days}${dept}`);
+}
+
+export function saveRoster(items: { employee_id: number; date: string; value: RosterValue }[]) {
+  return api.put<{ success: boolean; saved: number }>("/shift-roster", { items });
+}
+
+export function setDefaultShift(employeeId: number, shiftId: number | null) {
+  return api.put<{ success: boolean }>("/shift-roster/default", { employee_id: employeeId, shift_id: shiftId });
+}
+
+export function fetchMyShifts(from: string, days = 7) {
+  return api.get<{ data: { date: string; shift: ApiShiftTimes | null; source: ShiftSource }[] }>(`/my-shifts?from=${encodeURIComponent(from)}&days=${days}`);
 }

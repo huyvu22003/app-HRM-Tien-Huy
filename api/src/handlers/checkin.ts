@@ -6,6 +6,7 @@ import { getItSelfieTester, getTodayItSelfieTest, saveItSelfieTest, canReadItTes
 import { getCheckinLocationPolicy, validateCheckinLocation } from "./checkin-location";
 import { checkinFlag, deviceLabel, parseFaceScore, requireFaceMatch, validDeviceId } from "./checkin-validation";
 import { syncCheckinsToAttendance } from "./attendance";
+import { addDays, pickWorkDate, resolveShift, snapshotShift, snapshotValues, type ResolvedShift, type ShiftSnapshotRow } from "./shifts";
 
 interface CheckinEmployee {
   id: number;
@@ -32,6 +33,30 @@ interface CheckinRow {
   workplace_out: string | null;
 }
 
+type CheckinShiftRow = CheckinRow & ShiftSnapshotRow;
+
+/**
+ * Lượt chấm đang áp dụng: ngày làm việc (ngày bắt đầu ca — ca đêm chấm ra sáng hôm sau
+ * vẫn thuộc hôm trước), bản ghi của ngày đó và ca của ngày đó.
+ */
+async function currentWorkday(env: Env, employeeId: number, now = vietnamTestStamp()): Promise<{ date: string; row: CheckinShiftRow | null; resolved: ResolvedShift }> {
+  const today = now.date;
+  const yesterday = addDays(today, -1);
+  const [todayRow, yesterdayRow, yShift] = await Promise.all([
+    env.DB.prepare("SELECT * FROM checkins WHERE employee_id = ? AND date = ?").bind(employeeId, today).first<CheckinShiftRow>(),
+    env.DB.prepare("SELECT * FROM checkins WHERE employee_id = ? AND date = ?").bind(employeeId, yesterday).first<CheckinShiftRow>(),
+    resolveShift(env, employeeId, yesterday),
+  ]);
+  const [h, m] = now.time.split(":").map(Number);
+  const which = pickWorkDate({ today, nowMinutes: h * 60 + m, todayRow: todayRow ?? null, yesterdayRow: yesterdayRow ?? null, yesterdayShift: yShift.shift });
+  if (which === "yesterday") {
+    const resolved = yesterdayRow?.time_in ? { shift: { ...snapshotShift(yesterdayRow), id: null }, source: yShift.source } : yShift;
+    return { date: yesterday, row: yesterdayRow ?? null, resolved };
+  }
+  const resolved = todayRow?.time_in ? { shift: { ...snapshotShift(todayRow), id: null }, source: "roster" as const } : await resolveShift(env, employeeId, today);
+  return { date: today, row: todayRow ?? null, resolved };
+}
+
 function todayStr(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Ho_Chi_Minh",
@@ -47,10 +72,11 @@ export async function getTodayCheckin(_request: Request, env: Env, userId: numbe
   if (tester) return getTodayItSelfieTest(env, tester);
   const employee = await employeeOf(env, userId);
   if (!employee) return json({ data: null, enabled: false });
-  const row = await env.DB.prepare("SELECT * FROM checkins WHERE employee_id = ? AND date = ?")
-    .bind(employee.id, todayStr())
-    .first<CheckinRow>();
-  return json({ data: row ?? null, enabled: true, referencePhotoUrl: employee.photo_url, locationPolicy: getCheckinLocationPolicy(env) });
+  const work = await currentWorkday(env, employee.id);
+  return json({
+    data: work.row, enabled: true, referencePhotoUrl: employee.photo_url, locationPolicy: getCheckinLocationPolicy(env),
+    workDate: work.date, shift: work.resolved.shift, shiftSource: work.resolved.source,
+  });
 }
 
 interface CheckinBody {
@@ -123,23 +149,28 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
   const deviceError = await ensureDevice(env, userId, body.deviceId, deviceLabel(body.deviceLabel));
   if (deviceError) return error(deviceError, 403);
   const type = body.type;
-  const { time, date } = vietnamTestStamp();
-  const existing = await env.DB.prepare('SELECT * FROM checkins WHERE employee_id = ? AND date = ?')
-    .bind(empId, date).first<CheckinRow>();
-  if (type === 'in' && existing?.time_in) return error('Đã chấm vào hôm nay. Vui lòng tải lại trạng thái', 409);
-  if (type === 'out' && (!existing?.time_in || existing.time_out)) return error('Chưa chấm vào hoặc đã chấm ra hôm nay', 409);
+  const stamp = vietnamTestStamp();
+  const { time } = stamp;
+  // Ngày của lượt = ngày bắt đầu ca (ca đêm chấm ra sáng hôm sau vẫn thuộc hôm trước).
+  const work = await currentWorkday(env, empId, stamp);
+  const date = work.date;
+  const existing = work.row;
+  if (type === 'in' && existing?.time_in) return error('Đã chấm vào ca này. Vui lòng tải lại trạng thái', 409);
+  if (type === 'out' && (!existing?.time_in || existing.time_out)) return error('Chưa chấm vào hoặc đã chấm ra ca này', 409);
+  // Ngày nghỉ (lịch ca/Chủ nhật) vẫn chấm được (làm thêm) — tính theo ca Hành chính.
+  const snapshot = snapshotValues(work.resolved.shift);
 
   const photoKey = `checkin-${empId}-${date}-${type}-${crypto.randomUUID()}.${photo.ext}`;
   await env.STORAGE.put(photoKey, photo.bytes, { httpMetadata: { contentType: photo.type } });
   try {
     const result = !existing
       ? await env.DB.prepare(
-        "INSERT INTO checkins (employee_id, date, time_in, time_out, lat, lng, accuracy, photo_key, photo_out_key, workplace, face_similarity, face_real, face_live, device_id) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?) ON CONFLICT(employee_id, date) DO NOTHING",
-      ).bind(empId, date, time, body.lat, body.lng, body.accuracy, photoKey, locationPolicy.name, score, real, live, body.deviceId).run()
+        "INSERT INTO checkins (employee_id, date, time_in, time_out, lat, lng, accuracy, photo_key, photo_out_key, workplace, face_similarity, face_real, face_live, device_id, shift_code, shift_name, shift_start, shift_end, shift_break_start, shift_break_end) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(employee_id, date) DO NOTHING",
+      ).bind(empId, date, time, body.lat, body.lng, body.accuracy, photoKey, locationPolicy.name, score, real, live, body.deviceId, ...snapshot).run()
       : await env.DB.prepare(type === 'in'
-        ? 'UPDATE checkins SET time_in = ?, lat = ?, lng = ?, accuracy = ?, photo_key = ?, workplace = ?, face_similarity = ?, face_real = ?, face_live = ?, device_id = ? WHERE id = ? AND time_in IS NULL'
+        ? 'UPDATE checkins SET time_in = ?, lat = ?, lng = ?, accuracy = ?, photo_key = ?, workplace = ?, face_similarity = ?, face_real = ?, face_live = ?, device_id = ?, shift_code = ?, shift_name = ?, shift_start = ?, shift_end = ?, shift_break_start = ?, shift_break_end = ? WHERE id = ? AND time_in IS NULL'
         : 'UPDATE checkins SET time_out = ?, lat_out = ?, lng_out = ?, accuracy_out = ?, photo_out_key = ?, workplace_out = ?, face_similarity_out = ?, face_real_out = ?, face_live_out = ?, device_id = ? WHERE id = ? AND time_in IS NOT NULL AND time_out IS NULL'
-      ).bind(time, body.lat, body.lng, body.accuracy, photoKey, locationPolicy.name, score, real, live, body.deviceId, existing.id).run();
+      ).bind(time, body.lat, body.lng, body.accuracy, photoKey, locationPolicy.name, score, real, live, body.deviceId, ...(type === 'in' ? snapshot : []), existing.id).run();
     if (!(result.meta.changes ?? 0)) {
       await env.STORAGE.delete(photoKey);
       return error('Lượt chấm công đã tồn tại. Vui lòng tải lại trạng thái', 409);

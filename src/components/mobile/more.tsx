@@ -19,6 +19,7 @@ import { formatMoney, formatDate, getInitials } from "@/lib/utils";
 import { computeSalary } from "@/lib/salary-compute";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { PushReminderCard } from "./push-reminder";
+import { MyShiftsCard } from "./my-shifts";
 import { type Go, currentPeriod, todayLabel } from "./nav";
 
 const ROLE_LABEL: Record<string, string> = { director: "Giám đốc", super: "Ban giám đốc", hr: "Nhân sự", lead: "Tổ trưởng", staff: "Nhân viên" };
@@ -428,6 +429,7 @@ export function MobileProfile({ menu }: { menu: ProfileMenuItem[] }) {
             </MCard>
           )}
 
+          {user?.employeeId ? <MyShiftsCard /> : null}
           {user?.employeeId ? <PushReminderCard /> : null}
 
           <MCard className="px-4">
