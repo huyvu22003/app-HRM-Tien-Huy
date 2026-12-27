@@ -28,6 +28,8 @@ function fixture() {
         if (sql.includes('SELECT employee_id, date, time_in, time_out')) {
           return { results: row ? [row] : [] };
         }
+        // Chưa có danh mục/lịch ca → ca Hành chính mặc định.
+        if (sql.includes('FROM shifts') || sql.includes('FROM employees') || sql.includes('FROM shift_assignments')) return { results: [] };
         throw new Error(`Unexpected list query: ${sql}`);
       },
       run: async () => {

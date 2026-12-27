@@ -18,6 +18,7 @@ import { getTodayCheckin, saveCheckin, serveCheckinPhoto, listCheckins, reviewCh
 import { uploadItTestReference, listItSelfieTests, deleteItSelfieTests } from './handlers/it-selfie-test';
 import { getNotifications } from "./handlers/notifications";
 import { getPushPublicKey, subscribePush, unsubscribePush, testPush } from "./handlers/push";
+import { listShifts, createShift, updateShift, getRoster, saveRoster, setDefaultShift, getMyShifts } from "./handlers/shifts";
 import { runCheckinReminders } from "./handlers/checkin-reminders";
 import { getDashboard } from "./handlers/dashboard";
 import { listReports, createReport, verifyReport } from "./handlers/reports";
@@ -93,6 +94,10 @@ const AUTHZ: { m: string; re: RegExp; roles: readonly string[] }[] = [
   { m: "POST", re: /^\/api\/accounts\/\d+\/unbind-device$/, roles: R_HR }, // gỡ điện thoại chấm công
   { m: "PUT", re: /^\/api\/checkins\/\d+\/review$/, roles: R_HR }, // HR đối chiếu ảnh chấm công
   { m: "POST", re: /^\/api\/push\/(subscribe|unsubscribe|test)$/, roles: R_ALL }, // bật/tắt nhắc chấm công trên máy mình
+  { m: "PUT", re: /^\/api\/shift-roster$/, roles: ["super", "hr", "lead"] }, // xếp ca (lead: bộ phận mình — kiểm trong handler)
+  { m: "PUT", re: /^\/api\/shift-roster\/default$/, roles: R_HR }, // ca mặc định của nhân viên
+  { m: "POST", re: /^\/api\/shifts$/, roles: R_HR }, // danh mục ca
+  { m: "PUT", re: /^\/api\/shifts\/\d+$/, roles: R_HR },
 ];
 
 // Gác ĐỌC dữ liệu nhạy cảm ở backend (không chỉ ẩn trên giao diện). Route không
@@ -107,6 +112,7 @@ const READ_AUTHZ: { re: RegExp; roles: readonly string[] }[] = [
   { re: /^\/api\/dashboard$/, roles: R_MANAGER }, // số liệu tổng hợp (lead: bộ phận mình, không có lương)
   { re: /^\/api\/checkins$/, roles: R_MANAGER }, // nhật ký chấm công selfie (vị trí + ảnh)
   { re: /^\/api\/checkin-photos\//, roles: R_MANAGER }, // ảnh chấm công selfie
+  { re: /^\/api\/shift-roster$/, roles: R_MANAGER }, // lịch ca (lead: bộ phận mình)
 ];
 
 /** 403 nếu vai trò không đủ; null nếu được phép. Gác cả đọc nhạy cảm lẫn ghi. */
@@ -380,6 +386,14 @@ const worker = {
       if (method === "POST" && pathname === "/api/push/subscribe") return withCors(await subscribePush(request, env, userId));
       if (method === "POST" && pathname === "/api/push/unsubscribe") return withCors(await unsubscribePush(request, env, userId));
       if (method === "POST" && pathname === "/api/push/test") return withCors(await testPush(env, userId));
+      if (method === "GET" && pathname === "/api/shifts") return withCors(await listShifts(env));
+      if (method === "POST" && pathname === "/api/shifts") return withCors(await createShift(request, env, userId));
+      const shiftMatch = pathname.match(/^\/api\/shifts\/(\d+)$/);
+      if (method === "PUT" && shiftMatch) return withCors(await updateShift(request, env, Number(shiftMatch[1]), userId));
+      if (method === "GET" && pathname === "/api/shift-roster") return withCors(await getRoster(request, env, userId, userRole));
+      if (method === "PUT" && pathname === "/api/shift-roster") return withCors(await saveRoster(request, env, userId, userRole));
+      if (method === "PUT" && pathname === "/api/shift-roster/default") return withCors(await setDefaultShift(request, env, userId));
+      if (method === "GET" && pathname === "/api/my-shifts") return withCors(await getMyShifts(request, env, userId));
 
       // --- Files ---
       if (method === "POST" && pathname === "/api/files/upload") return withCors(await uploadFile(request, env));

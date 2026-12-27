@@ -2,9 +2,10 @@ import type { Env } from "../middleware/auth";
 import { json, error, readJson, getParams } from "../utils";
 import { replaceOvertimeDaily, type OtDay } from "./overtime";
 import { getActorEmployeeScope } from "./access-scope";
-import { calculateDailyWorkHours } from "../../../src/lib/work-time";
+import { calculateDailyWorkHours, workDayFraction } from "../../../src/lib/work-time";
+import { snapshotShift, type ShiftSnapshotRow } from "./shifts";
 
-type CheckinWorkday = {
+type CheckinWorkday = ShiftSnapshotRow & {
   employee_id: number;
   date: string;
   time_in: string | null;
@@ -22,7 +23,8 @@ export async function syncCheckinsToAttendance(
   if (!/^\d{4}-\d{2}$/.test(period)) return 0;
   const employeeFilter = employeeId ? " AND employee_id = ?" : "";
   const statement = env.DB.prepare(
-    `SELECT employee_id, date, time_in, time_out
+    `SELECT employee_id, date, time_in, time_out,
+            shift_code, shift_name, shift_start, shift_end, shift_break_start, shift_break_end
      FROM checkins
      WHERE substr(date, 1, 7) = ? AND time_in IS NOT NULL
        AND COALESCE(review_status, '') <> 'rejected'${employeeFilter}
@@ -34,8 +36,9 @@ export async function syncCheckinsToAttendance(
 
   const daysByEmployee = new Map<number, number>();
   for (const row of results) {
-    const hours = calculateDailyWorkHours(row.time_in, row.time_out);
-    daysByEmployee.set(row.employee_id, (daysByEmployee.get(row.employee_id) ?? 0) + hours / 8);
+    // Công theo ca đã chụp lúc chấm (lượt cũ chưa có ca → ca Hành chính).
+    const fraction = workDayFraction(row.time_in, row.time_out, snapshotShift(row));
+    daysByEmployee.set(row.employee_id, (daysByEmployee.get(row.employee_id) ?? 0) + fraction);
   }
 
   for (const [rowEmployeeId, rawDays] of daysByEmployee) {

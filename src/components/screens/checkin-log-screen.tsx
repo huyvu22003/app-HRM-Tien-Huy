@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { WORK_START, lateMinutes } from "@/lib/work-time";
+import { lateMinutes, shiftLabel, snapshotShift } from "@/lib/work-time";
 import { Loader2, MapPin, Clock, X, ImageOff, ScanFace, ExternalLink, CheckCircle2, AlertTriangle, HelpCircle, XCircle } from "lucide-react";
 import { fetchCheckins, loadCheckinPhoto, reviewCheckin, type ApiCheckinRecord, type CheckinFlag } from "@/lib/api";
 import { useQuery } from "@/lib/hooks";
@@ -187,7 +187,7 @@ export function CheckinLogScreen() {
                     <div className="font-medium text-[var(--color-text-primary)]">{r.employee_name}</div>
                     <div className="text-[11.5px] text-[var(--color-text-muted)]">Mã {r.employee_code}{r.department_name ? ` · ${r.department_name}` : ""}</div>
                   </td>
-                  <td className="px-4 py-2.5 font-[family-name:var(--font-mono)]">{r.time_in ? <span className="inline-flex items-center gap-1"><Clock size={12} className={lateMinutes(r.time_in) ? "text-[var(--color-warning)]" : "text-[var(--color-success)]"} />{r.time_in}{lateMinutes(r.time_in) > 0 && <span className="ml-1 rounded-[6px] bg-[var(--color-warning-bg)] px-1.5 py-0.5 font-[family-name:var(--font-sans)] text-[10.5px] font-semibold text-[var(--color-warning)]" title={`Vào ca ${WORK_START}`}>Trễ {lateMinutes(r.time_in)} phút</span>}</span> : "—"}</td>
+                  <td className="px-4 py-2.5 font-[family-name:var(--font-mono)]">{r.time_in ? (() => { const shift = snapshotShift(r); const late = lateMinutes(r.time_in, shift); return <span className="inline-flex flex-col"><span className="inline-flex items-center gap-1"><Clock size={12} className={late ? "text-[var(--color-warning)]" : "text-[var(--color-success)]"} />{r.time_in}{late > 0 && <span className="ml-1 rounded-[6px] bg-[var(--color-warning-bg)] px-1.5 py-0.5 font-[family-name:var(--font-sans)] text-[10.5px] font-semibold text-[var(--color-warning)]" title={`Vào ca ${shift.start}`}>Trễ {late} phút</span>}</span>{r.shift_start && <span className="font-[family-name:var(--font-sans)] text-[11px] text-[var(--color-text-muted)]">{shiftLabel(shift)}</span>}</span>; })() : "—"}</td>
                   <td className="px-4 py-2.5 font-[family-name:var(--font-mono)]">{r.time_out ? <span className="inline-flex items-center gap-1"><Clock size={12} className="text-[var(--color-accent)]" />{r.time_out}</span> : "—"}</td>
                   <td className="px-4 py-2.5">
                     {r.lat != null && r.lng != null ? (

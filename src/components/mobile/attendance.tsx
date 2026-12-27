@@ -18,14 +18,15 @@ import {
   MapPin, LocateFixed, Camera, Info, RotateCcw, Check, ScanFace, Clock, Loader2, CameraOff, LogOut, Smartphone, AlertTriangle,
 } from "lucide-react";
 import { useQuery } from "@/lib/hooks";
-import { fetchTodayCheckin, saveCheckin, type ApiCheckin, type CheckinFlag, type CheckinLocationPolicy } from "@/lib/api";
+import { fetchTodayCheckin, saveCheckin, type ApiCheckin, type ApiShiftTimes, type CheckinFlag, type CheckinLocationPolicy } from "@/lib/api";
 import { describeDevice, getDeviceId } from "@/lib/device-id";
-import { lateMinutes, latePenaltyMinutes } from "@/lib/work-time";
+import { OFFICE_SHIFT, lateMinutes, latePenaltyMinutes, shiftLabel } from "@/lib/work-time";
 import { FACE_MATCH_THRESHOLD as MATCH_THRESHOLD } from "@/lib/checkin-rules";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { type Go, todayLabel } from "./nav";
 import { ItSelfieTest } from './it-selfie-test';
 import { FaceGuide } from './face-guide';
+import { vietnamToday } from "@/components/ui/date-field";
 
 /** Thời gian tối đa cho một lần đối chiếu ảnh vừa chụp (mô hình đã tải sẵn). */
 const MATCH_BUDGET_MS = 30000;
@@ -116,7 +117,7 @@ export function MobileCheckIn({ go }: { go: Go }) {
       </div>
     );
   }
-  return <MobileCheckInEnabled go={go} today={todayData.data} refetchToday={refetch} referencePhotoUrl={todayData.referencePhotoUrl} locationPolicy={todayData.locationPolicy} />;
+  return <MobileCheckInEnabled go={go} today={todayData.data} refetchToday={refetch} referencePhotoUrl={todayData.referencePhotoUrl} locationPolicy={todayData.locationPolicy} shift={todayData.shift} workDate={todayData.workDate} />;
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -151,7 +152,16 @@ async function matchSnapshot(canvas: HTMLCanvasElement, reference: number[]): Pr
   return { status: "done", similarity: result.similarity, real: sane(result.real) ? result.real : 0, live: sane(result.live) ? result.live : 0 };
 }
 
-function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, locationPolicy, testMode = false }: { go: Go; today: ApiCheckin | null; refetchToday: () => void; referencePhotoUrl: string; locationPolicy?: CheckinLocationPolicy | null; testMode?: boolean }) {
+/** Dòng mô tả ca đang chấm: "Ca 2 · 14:00–22:00", ca đêm của hôm trước ghi rõ ngày. */
+export function shiftLine(shift: ApiShiftTimes | null | undefined, workDate: string | undefined, todayDate: string): string | null {
+  if (shift === undefined) return null;
+  if (!shift) return "Hôm nay là ngày nghỉ · chấm công sẽ tính theo ca Hành chính";
+  const day = workDate && workDate !== todayDate ? ` · ca ngày ${workDate.slice(8)}/${workDate.slice(5, 7)}` : "";
+  return `${shiftLabel(shift)}${day}`;
+}
+
+function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, locationPolicy, shift, workDate, testMode = false }: { go: Go; today: ApiCheckin | null; refetchToday: () => void; referencePhotoUrl: string; locationPolicy?: CheckinLocationPolicy | null; shift?: ApiShiftTimes | null; workDate?: string; testMode?: boolean }) {
+  const activeShift = shift ?? OFFICE_SHIFT;
   const workplace = testMode ? 'Chấm thử IT — không tính công' : locationPolicy?.name || WORKPLACE;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -358,8 +368,8 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
 
   const matched = match.status === "done" && match.similarity >= MATCH_THRESHOLD;
   // Cùng quy tắc với bảng công: trễ dưới 15 phút chưa trừ công, từ 15 phút trừ theo nấc 30 phút.
-  const lateBy = stamp && (savedMode ?? mode) === "in" ? lateMinutes(stamp.time) : 0;
-  const latePenalty = stamp && (savedMode ?? mode) === "in" ? latePenaltyMinutes(stamp.time) : 0;
+  const lateBy = stamp && (savedMode ?? mode) === "in" ? lateMinutes(stamp.time, activeShift) : 0;
+  const latePenalty = stamp && (savedMode ?? mode) === "in" ? latePenaltyMinutes(stamp.time, activeShift) : 0;
   const lateText = lateBy <= 0 ? "Đúng giờ" : latePenalty > 0 ? `Trễ ${lateBy} phút · trừ ${latePenalty} phút công` : `Trễ ${lateBy} phút · chưa trừ công`;
 
   if (step === "done") {
@@ -451,6 +461,12 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
       />
       <MBody>
         <div className="flex flex-col gap-3.5">
+          {!testMode && shiftLine(shift, workDate, vietnamToday()) && (
+            <div className="flex items-center gap-2 rounded-[13px] border border-[var(--color-border)] bg-white px-3 py-2.5 text-[12.5px]">
+              <Clock size={16} className="shrink-0 text-[var(--color-accent)]" />
+              <span className="font-semibold text-[var(--color-text-secondary)]">{shiftLine(shift, workDate, vietnamToday())}</span>
+            </div>
+          )}
           <div className={`flex items-center gap-2.5 rounded-[13px] border p-3 ${locationValid ? "border-[#cbe6d6] bg-[var(--color-success-bg)]" : "border-[#eadfc4] bg-[var(--color-warning-bg)]"}`}>
             <div className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-white">
               {locationValid ? <LocateFixed size={18} className="text-[var(--color-success)]" /> : geo ? <MapPin size={18} className="text-[var(--color-danger)]" /> : <Loader2 size={18} className="animate-spin text-[var(--color-warning)]" />}

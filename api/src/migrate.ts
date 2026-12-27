@@ -507,6 +507,21 @@ const STEPS: { id: string; run: (env: Env) => Promise<void> }[] = [
       await env.DB.exec("CREATE TABLE IF NOT EXISTS push_reminder_log (user_id INTEGER NOT NULL, date TEXT NOT NULL, kind TEXT NOT NULL, sent_at TEXT DEFAULT (datetime('now')), PRIMARY KEY (user_id, date, kind))");
     },
   },
+  {
+    // Ca làm việc: danh mục ca, ca mặc định từng người, lịch xếp ca theo ngày,
+    // và "chụp" ca vào mỗi lượt chấm (đổi ca sau này không làm sai công cũ).
+    id: "041_work_shifts",
+    run: async (env) => {
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS shifts (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, break_start TEXT, break_end TEXT, active INTEGER NOT NULL DEFAULT 1, created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')))");
+      await env.DB.exec("INSERT OR IGNORE INTO shifts (code, name, start_time, end_time, break_start, break_end) VALUES ('HC', 'Hành chính', '07:30', '16:30', '12:00', '13:00')");
+      await env.DB.exec("CREATE TABLE IF NOT EXISTS shift_assignments (employee_id INTEGER NOT NULL REFERENCES employees(id), date TEXT NOT NULL, shift_id INTEGER REFERENCES shifts(id), off INTEGER NOT NULL DEFAULT 0, assigned_by INTEGER REFERENCES users(id), updated_at TEXT DEFAULT (datetime('now')), PRIMARY KEY (employee_id, date))");
+      await env.DB.exec("CREATE INDEX IF NOT EXISTS idx_shift_assignments_date ON shift_assignments(date)");
+      await addColumn(env, "employees", "default_shift_id", "INTEGER REFERENCES shifts(id)");
+      for (const col of ["shift_code", "shift_name", "shift_start", "shift_end", "shift_break_start", "shift_break_end"]) {
+        await addColumn(env, "checkins", col, "TEXT");
+      }
+    },
+  },
 ];
 
 /** Áp các bước migrate còn thiếu (một lần cho mỗi isolate). */

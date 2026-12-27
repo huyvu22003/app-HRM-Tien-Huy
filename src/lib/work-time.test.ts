@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REMINDER_WINDOWS, calculateDailyWorkHours, latePenaltyMinutes, lateMinutes, penaltyMinutes, reminderSummary, toMinutes } from "./work-time";
+import { REMINDER_WINDOWS, reminderWindows, calculateDailyWorkHours, latePenaltyMinutes, lateMinutes, penaltyMinutes, reminderSummary, toMinutes } from "./work-time";
 import { FACE_MATCH_THRESHOLD, FACE_REAL_THRESHOLD, faceMatchError } from "./checkin-rules";
 
 describe("shared work-time rules", () => {
@@ -24,8 +24,9 @@ describe("shared work-time rules", () => {
   it("derives reminder windows from the shift and describes them", () => {
     expect(REMINDER_WINDOWS.in_before).toEqual({ from: 430, to: 450 });
     expect(REMINDER_WINDOWS.out.from).toBe(1005);
-    expect(reminderSummary()).toContain("7:10–7:30");
-    expect(reminderSummary()).toContain("16:45");
+    expect(reminderWindows({ code: "C3", name: "Ca 3", start: "22:00", end: "06:00" }).out).toEqual({ from: 1800 + 15, to: 1800 + 150 });
+    expect(reminderSummary()).toContain("theo ca của bạn");
+    expect(reminderSummary()).toContain("ngày nghỉ");
   });
 });
 

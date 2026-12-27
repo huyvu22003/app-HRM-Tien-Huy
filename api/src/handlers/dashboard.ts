@@ -4,6 +4,7 @@ import { getActorEmployeeScope } from "./access-scope";
 import { daysWithin } from "./leave";
 import { computeSalary, type SalaryInputRow } from "../../../src/lib/salary-compute";
 import { WORK_START, lateMinutes } from "../../../src/lib/work-time";
+import { snapshotShift, type ShiftSnapshotRow } from "./shifts";
 
 /**
  * GET /api/dashboard?period=YYYY-MM — số liệu tổng hợp cho Dashboard HR/BGĐ.
@@ -247,7 +248,7 @@ export function absenteeismRate(row: { std: number; pb: number; vr: number; kp: 
 
 export { lateMinutes };
 
-export interface CheckinForLate {
+export interface CheckinForLate extends ShiftSnapshotRow {
   employee_id: number;
   date: string;
   time_in: string | null;
@@ -268,7 +269,8 @@ export function buildLateStats(
   let monthCheckins = 0, monthLate = 0, monthMinutes = 0;
 
   for (const r of rows) {
-    const minutes = lateMinutes(r.time_in, o.workStart);
+    // Trễ so với giờ vào của ca đã chụp; lượt cũ chưa có ca → giờ vào chung.
+    const minutes = r.shift_start ? lateMinutes(r.time_in, snapshotShift(r)) : lateMinutes(r.time_in, o.workStart);
     const i = dayIdx.get(r.date);
     if (i !== undefined) {
       daily[i].checked_in++;
@@ -353,7 +355,8 @@ export async function getDashboard(request: Request, env: Env, userId: number, r
   const rangeFrom = since < periodStart ? since : periodStart;
   const rangeTo = today > periodEnd ? today : periodEnd;
   const { results: checkinRows } = await env.DB.prepare(
-    `SELECT c.employee_id, c.date, c.time_in, c.time_out, e.name, e.code
+    `SELECT c.employee_id, c.date, c.time_in, c.time_out, e.name, e.code,
+            c.shift_code, c.shift_name, c.shift_start, c.shift_end, c.shift_break_start, c.shift_break_end
      FROM checkins c JOIN employees e ON e.id = c.employee_id
      WHERE c.date >= ? AND c.date <= ? AND c.time_in IS NOT NULL AND c.time_in <> '' AND ${scope.where}`,
   ).bind(rangeFrom, rangeTo, ...scope.args).all<CheckinForLate>();
