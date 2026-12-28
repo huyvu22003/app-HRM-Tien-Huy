@@ -41,6 +41,19 @@ const fmtSum = (value: number, moneyValue = false) => {
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(3)));
 };
 
+const WEEKDAY = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+const daysInPeriod = (period: string) => {
+  const [year, month] = period.split("-").map(Number);
+  if (!year || !month) return [];
+  return Array.from({ length: new Date(year, month, 0).getDate() }, (_, index) => {
+    const day = index + 1;
+    const dow = new Date(year, month - 1, day).getDay();
+    return { day, dow, sunday: dow === 0 };
+  });
+};
+const dailyValue = (row: ApiAttendance, day: number) => row.daily?.find((item) => item.day === day);
+const hourText = (value: number | undefined) => value ? String(Number(value.toFixed(2))) : "-";
+
 const LEAVE_TYPE_LABEL: Record<string, string> = {
   PN: "Phép năm", PB: "Phép bệnh", VR: "Việc riêng", TS: "Phép thai sản", PC: "Phép cưới", PT: "Phép tang", TNLD: "Tai nạn LĐ",
 };
@@ -192,16 +205,39 @@ export function AttendanceScreen() {
   }
 
   const periodDisplay = period ? `${period.split("-")[1]}/${period.split("-")[0]}` : "";
+  const periodDays = daysInPeriod(period);
   const lockedRow = attData?.data?.find((r) => r.locked === 1);
 
   const columns = useMemo<ColumnDef<AttRow>[]>(() => {
     const mono = (v: React.ReactNode) => <span className="font-[family-name:var(--font-mono)]">{v}</span>;
+    const dailyColumns: ColumnDef<AttRow>[] = daysInPeriod(period).map(({ day, dow, sunday }) => ({
+      id: `day_${String(day).padStart(2, "0")}`,
+      label: `${String(day).padStart(2, "0")} ${WEEKDAY[dow]} (C/OT)`,
+      align: "right",
+      headClass: sunday ? "!bg-rose-100 !text-rose-700" : "!bg-sky-50",
+      cellClass: sunday ? "!bg-rose-50" : "bg-sky-50/25",
+      cell: (d) => {
+        const value = dailyValue(d.row, day);
+        return (
+          <span className="flex flex-col gap-0.5 font-[family-name:var(--font-mono)] text-[11px] leading-tight">
+            <span>C {hourText(value?.work_hours)}h</span>
+            <span className={value?.overtime_hours ? "font-semibold text-[var(--color-accent)]" : "text-[var(--color-text-lighter)]"}>OT {hourText(value?.overtime_hours)}h</span>
+          </span>
+        );
+      },
+      exportValue: (d) => {
+        const value = dailyValue(d.row, day);
+        return `C ${hourText(value?.work_hours)}h | OT ${hourText(value?.overtime_hours)}h`;
+      },
+      exportFormat: "text",
+    }));
     return [
       { id: "code", label: "Mã thẻ", cell: (d) => <span className="font-[family-name:var(--font-mono)] text-[var(--color-text-muted)]">{d.row.employee_code}</span>, exportValue: (d) => d.row.employee_code },
       { id: "name", label: "Họ và tên", locked: true, cell: (d) => <span className="font-medium text-[var(--color-text-primary)]">{d.row.employee_name}</span>, exportValue: (d) => d.row.employee_name },
       { id: "std_days", label: "Công chuẩn", align: "right", cell: (d) => mono(d.row.std_days), exportValue: (d) => d.row.std_days, exportFormat: "int" },
       { id: "actual_days", label: "Tổng N.C", align: "right", cell: (d) => mono(d.row.actual_days), exportValue: (d) => d.row.actual_days },
       { id: "work_hours", label: "Giờ công", align: "right", cell: (d) => mono(d.row.work_hours), exportValue: (d) => d.row.work_hours },
+      ...dailyColumns,
       { id: "pn", label: "PN", align: "right", cell: (d) => mono(n0(d.row.pn)), exportValue: (d) => d.row.pn },
       { id: "pb", label: "PB", align: "right", cell: (d) => mono(n0(d.row.pb)), exportValue: (d) => d.row.pb },
       { id: "vr", label: "VR", align: "right", cell: (d) => mono(n0(d.row.vr)), exportValue: (d) => d.row.vr },
@@ -216,7 +252,7 @@ export function AttendanceScreen() {
       { id: "ot_holiday_hours", label: "OT Lễ (h)", align: "right", cell: (d) => mono(n0(d.row.ot_holiday_hours)), exportValue: (d) => d.row.ot_holiday_hours ?? 0 },
       { id: "meal_allowance", label: "Tiền cơm TC", align: "right", cell: (d) => mono(money(d.row.meal_allowance)), exportValue: (d) => d.row.meal_allowance ?? 0, exportFormat: "money" },
     ];
-  }, []);
+  }, [period]);
 
   // Cột thao tác cố định ngoài cùng bên trái (trước STT) để dễ bấm khi cuộn ngang.
   const actionsColumn = useMemo<ColumnDef<AttRow>>(
@@ -258,12 +294,42 @@ export function AttendanceScreen() {
 
   async function handleExport(exportRows: AttRow[], exportCols: ColumnDef<AttRow>[]) {
     const cols = exportCols.filter((c) => c.exportValue);
+    const totalFields = new Set([
+      "std_days", "actual_days", "work_hours", "pn", "pb", "vr", "kp", "pc", "pt", "tnld", "pts",
+      "gas_days", "ot_weekday_hours", "ot_sunday_hours", "ot_holiday_hours", "meal_allowance",
+    ]);
+    const totalRow = cols.map((c) => {
+      if (c.id === "code") return "SUM";
+      if (c.id === "name") return "Tổng";
+      const dayMatch = /^day_(\d{2})$/.exec(c.id);
+      if (dayMatch) {
+        const day = Number(dayMatch[1]);
+        const work = exportRows.reduce((sum, item) => sum + Number(dailyValue(item.row, day)?.work_hours ?? 0), 0);
+        const overtime = exportRows.reduce((sum, item) => sum + Number(dailyValue(item.row, day)?.overtime_hours ?? 0), 0);
+        return `C ${fmtSum(work)}h | OT ${fmtSum(overtime)}h`;
+      }
+      if (totalFields.has(c.id)) {
+        return exportRows.reduce((sum, item) => sum + Number((item.row as unknown as Record<string, unknown>)[c.id] ?? 0), 0);
+      }
+      return "";
+    });
     await exportStyledExcel({
       filename: `cham-cong-${period}`,
       title: `BẢNG CHẤM CÔNG KỲ ${periodDisplay}`,
       meta: [`Ngày xuất: ${new Date().toLocaleDateString("vi-VN")}`, `Số lượng: ${exportRows.length} nhân viên`],
-      columns: cols.map((c) => ({ label: c.label, align: c.align, format: c.exportFormat })),
-      rows: exportRows.map((r, i) => cols.map((c) => c.exportValue!(r, i))),
+      columns: cols.map((c) => {
+        const dayMatch = /^day_(\d{2})$/.exec(c.id);
+        const sunday = dayMatch ? periodDays.find((item) => item.day === Number(dayMatch[1]))?.sunday : false;
+        return {
+          label: c.label,
+          align: c.align,
+          format: c.exportFormat,
+          width: dayMatch ? 110 : undefined,
+          fill: sunday ? "FFFFE4E6" : undefined,
+          headerFill: sunday ? "FFBE123C" : undefined,
+        };
+      }),
+      rows: [...exportRows.map((r, i) => cols.map((c) => c.exportValue!(r, i))), totalRow],
     });
   }
 
@@ -403,7 +469,8 @@ export function AttendanceScreen() {
           }}
           rows={filtered}
           getRowKey={(d) => d.row.id}
-          minWidth={1400}
+          minWidth={1400 + periodDays.length * 100}
+          defaultColWidth={(c) => c.id.startsWith("day_") ? 100 : c.id === "name" ? 190 : c.id === "code" ? 110 : 135}
           pageSize={15}
           rowClassName={(d) => (d.mismatch ? "bg-[var(--color-warning-bg)]" : "")}
           emptyText={`Chưa có dữ liệu chấm công kỳ ${periodDisplay}. Bấm “Nhập Excel” để tải bảng chấm công lên.`}
@@ -416,6 +483,11 @@ export function AttendanceScreen() {
               std_days: fmtSum(sumNumber(summaryRows, "std_days")),
               actual_days: fmtSum(sumNumber(summaryRows, "actual_days")),
               work_hours: fmtSum(sumNumber(summaryRows, "work_hours")),
+              ...Object.fromEntries(periodDays.map(({ day }) => {
+                const work = summaryRows.reduce((sum, item) => sum + Number(dailyValue(item.row, day)?.work_hours ?? 0), 0);
+                const overtime = summaryRows.reduce((sum, item) => sum + Number(dailyValue(item.row, day)?.overtime_hours ?? 0), 0);
+                return [`day_${String(day).padStart(2, "0")}`, `C ${fmtSum(work)}h · OT ${fmtSum(overtime)}h`];
+              })),
               pn: fmtSum(sumNumber(summaryRows, "pn")),
               pb: fmtSum(sumNumber(summaryRows, "pb")),
               vr: fmtSum(sumNumber(summaryRows, "vr")),

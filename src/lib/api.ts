@@ -500,6 +500,13 @@ export interface ApiAttendance {
   std_days: number;
   actual_days: number;
   work_hours: number;
+  daily: Array<{
+    day: number;
+    date: string;
+    work_hours: number;
+    overtime_hours: number;
+    is_sunday: boolean;
+  }>;
   pn: number;
   pb: number;
   vr: number;

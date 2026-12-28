@@ -6,6 +6,7 @@ describe("listAttendance staff scope", () => {
   it("returns only the employee linked to the staff account", async () => {
     let attendanceSql = "";
     let attendanceBindings: unknown[] = [];
+    let checkinQuery = 0;
     const db = {
       prepare(sql: string) {
         if (sql.includes("FROM users u")) {
@@ -16,7 +17,13 @@ describe("listAttendance staff scope", () => {
           };
         }
         if (sql.includes("FROM checkins")) {
-          return { bind: () => ({ all: async () => ({ results: [] }) }) };
+          checkinQuery += 1;
+          return { bind: () => ({ all: async () => ({ results: checkinQuery === 1 ? [] : [
+            { employee_id: 187, date: "2026-09-06", time_in: "07:30:00", time_out: "16:30:00" },
+          ] }) }) };
+        }
+        if (sql.includes("FROM overtime_daily")) {
+          return { bind: () => ({ all: async () => ({ results: [{ employee_id: 187, day: 6, hours: 2 }] }) }) };
         }
         attendanceSql = sql;
         return {
@@ -41,7 +48,7 @@ describe("listAttendance staff scope", () => {
     expect(attendanceSql).toContain("a.employee_id = ?");
     expect(attendanceBindings).toEqual(["2026-09", 187]);
     await expect(response.json()).resolves.toMatchObject({
-      data: [{ employee_id: 187 }],
+      data: [{ employee_id: 187, daily: [{ day: 6, work_hours: 8, overtime_hours: 2, is_sunday: true }] }],
       period: "2026-09",
     });
   });
@@ -76,6 +83,9 @@ describe("listAttendance staff scope", () => {
           };
         }
         if (sql.includes("FROM checkins")) {
+          return { bind: () => ({ all: async () => ({ results: [] }) }) };
+        }
+        if (sql.includes("FROM overtime_daily")) {
           return { bind: () => ({ all: async () => ({ results: [] }) }) };
         }
         attendanceSql = sql;

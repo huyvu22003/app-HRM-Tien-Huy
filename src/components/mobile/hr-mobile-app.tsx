@@ -10,7 +10,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useQuery } from "@/lib/hooks";
 import {
-  createAccount, fetchAccounts, fetchAllEmployees, fetchDashboard, fetchCheckins, fetchLeaveRequests, fetchNotifications,
+  createAccount, fetchAccounts, fetchAllEmployees, fetchAttendance, fetchDashboard, fetchCheckins, fetchLeaveRequests, fetchNotifications,
   resetAccountPassword, unbindAccountDevice, updateLeaveRequest, type ApiAccount, type ApiLeaveRequest,
 } from "@/lib/api";
 import { MBody, MBadge, MCard, MHeader, mono } from "./primitives";
@@ -81,12 +81,31 @@ function Employees() {
 
 function Attendance() {
   const date = today();
+  const [period, setPeriod] = useState(currentPeriod());
   const { data: employees } = useQuery(() => fetchAllEmployees(), []);
   const { data: checkins } = useQuery(() => fetchCheckins(date), [date]);
+  const { data: monthly, isLoading: monthlyLoading } = useQuery(() => fetchAttendance(period), [period]);
   const active = (employees?.data ?? []).filter((e) => e.status === "Đang làm việc");
   const byEmployee = new Map((checkins?.data ?? []).map((c) => [c.employee_id, c]));
   const missing = active.filter((e) => !byEmployee.has(e.id));
-  return <div className="flex h-full flex-col"><MHeader title="Chấm công hôm nay" subtitle={date.split("-").reverse().join("/")} /><MBody>
+  const [year, month] = period.split("-").map(Number);
+  const monthDays = Array.from({ length: year && month ? new Date(year, month, 0).getDate() : 0 }, (_, index) => {
+    const day = index + 1;
+    return { day, sunday: new Date(year, month - 1, day).getDay() === 0 };
+  });
+  return <div className="flex h-full flex-col"><MHeader title="Bảng chấm công" subtitle={`Kỳ ${period.split("-").reverse().join("/")}`} /><MBody>
+    <label className="mb-3 flex items-center justify-between rounded-[12px] border border-[var(--color-border)] bg-white px-3 py-2 text-[12px]"><span className="font-semibold">Chọn tháng</span><input type="month" value={period} onChange={(e) => setPeriod(e.target.value)} className="h-9 rounded-[8px] border border-[var(--color-border)] px-2 text-[12px]" /></label>
+    <div className="mb-2 text-[13px] font-bold">Giờ công và tăng ca từng ngày</div>
+    {monthlyLoading && <MCard className="mb-3 flex justify-center p-6"><Loader2 size={20} className="animate-spin text-[var(--color-accent)]" /></MCard>}
+    <div className="mb-5 flex flex-col gap-3">{(monthly?.data ?? []).map((row) => <MCard key={row.id} className="overflow-hidden p-3">
+      <div className="mb-2 flex items-start justify-between gap-2"><div className="min-w-0"><div className="truncate text-[12.5px] font-semibold">{row.employee_name}</div><div className="text-[10.5px] text-[var(--color-text-muted)]">{row.employee_code}</div></div><div className="text-right"><div className={`${mono} text-[12px] font-bold`}>{row.work_hours}h công</div><div className={`${mono} text-[10.5px] text-[var(--color-accent)]`}>{row.overtime_hours || 0}h OT</div></div></div>
+      <div className="overflow-x-auto pb-1"><div className="flex w-max gap-1">{monthDays.map(({ day, sunday }) => {
+        const detail = row.daily?.find((item) => item.day === day);
+        return <div key={day} className={cn("w-[70px] flex-none rounded-[7px] border px-1.5 py-1 text-center", sunday ? "border-rose-200 bg-rose-50" : "border-[var(--color-border-light)] bg-[var(--color-page-bg)]")}><div className={cn("text-[10px] font-bold", sunday ? "text-rose-700" : "text-[var(--color-text-muted)]")}>{String(day).padStart(2, "0")}{sunday ? " · CN" : ""}</div><div className={`${mono} mt-0.5 text-[10.5px]`}>C {detail?.work_hours || 0}h</div><div className={`${mono} text-[10.5px] text-[var(--color-accent)]`}>OT {detail?.overtime_hours || 0}h</div></div>;
+      })}</div></div>
+    </MCard>)}</div>
+    {!monthlyLoading && !(monthly?.data ?? []).length && <MCard className="mb-5 p-5 text-center text-[12px] text-[var(--color-text-muted)]">Chưa có bảng công kỳ này.</MCard>}
+    <div className="mb-2 text-[13px] font-bold">Chấm công hôm nay · {date.split("-").reverse().join("/")}</div>
     <div className="mb-3 grid grid-cols-2 gap-3"><MCard className="p-4"><div className={`${mono} text-[24px] font-bold text-[var(--color-success)]`}>{byEmployee.size}</div><div className="text-[11.5px] text-[var(--color-text-muted)]">Đã chấm vào</div></MCard><MCard className="p-4"><div className={`${mono} text-[24px] font-bold text-[var(--color-danger)]`}>{missing.length}</div><div className="text-[11.5px] text-[var(--color-text-muted)]">Chưa ghi nhận</div></MCard></div>
     <div className="mb-2 text-[13px] font-bold">Chưa chấm công</div><MCard className="divide-y divide-[var(--color-border-light)]">{missing.slice(0, 100).map((e) => <div key={e.id} className="flex items-center justify-between p-3"><div><div className="text-[12.5px] font-semibold">{e.name}</div><div className="text-[11px] text-[var(--color-text-muted)]">{e.code} · {e.position || "Nhân viên"}</div></div><MBadge tone="danger">Chưa vào</MBadge></div>)}{missing.length === 0 && <div className="p-5 text-center text-[12px] text-[var(--color-text-muted)]">Tất cả nhân viên đã được ghi nhận.</div>}</MCard>
   </MBody></div>;

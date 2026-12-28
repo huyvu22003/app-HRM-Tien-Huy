@@ -12,6 +12,8 @@ type CheckinWorkday = ShiftSnapshotRow & {
   time_out: string | null;
 };
 
+type OvertimeWorkday = { employee_id: number; day: number; hours: number };
+
 export { calculateDailyWorkHours };
 
 /** Tổng hợp giờ chấm vào/ra thành ngày công; không ghi đè dữ liệu HR hoặc kỳ đã khóa. */
@@ -93,10 +95,58 @@ export async function listAttendance(
       ? await statement.bind(period, departmentId).all()
       : await statement.bind(period).all();
 
+  const visibleEmployees = new Set(results.map((row) => Number(row.employee_id)));
+  const { results: checkinDays } = await env.DB.prepare(
+    `SELECT employee_id, date, time_in, time_out,
+            shift_code, shift_name, shift_start, shift_end, shift_break_start, shift_break_end
+     FROM checkins
+     WHERE substr(date, 1, 7) = ? AND time_in IS NOT NULL
+       AND COALESCE(review_status, '') <> 'rejected'
+     ORDER BY employee_id, date`,
+  ).bind(period).all<CheckinWorkday>();
+
+  let overtimeDays: OvertimeWorkday[] = [];
+  try {
+    const overtime = await env.DB.prepare(
+      "SELECT employee_id, day, hours FROM overtime_daily WHERE period = ? ORDER BY employee_id, day",
+    ).bind(period).all<OvertimeWorkday>();
+    overtimeDays = overtime.results;
+  } catch {
+    // Kỳ cũ chưa có bảng chi tiết OT: vẫn trả giờ công ngày bình thường.
+  }
+
+  const dailyByEmployee = new Map<number, Map<number, { day: number; date: string; work_hours: number; overtime_hours: number; is_sunday: boolean }>>();
+  const dayCell = (rowEmployeeId: number, day: number) => {
+    let employeeDays = dailyByEmployee.get(rowEmployeeId);
+    if (!employeeDays) {
+      employeeDays = new Map();
+      dailyByEmployee.set(rowEmployeeId, employeeDays);
+    }
+    let cell = employeeDays.get(day);
+    if (!cell) {
+      const date = `${period}-${String(day).padStart(2, "0")}`;
+      const [year, month] = period.split("-").map(Number);
+      cell = { day, date, work_hours: 0, overtime_hours: 0, is_sunday: new Date(year, month - 1, day).getDay() === 0 };
+      employeeDays.set(day, cell);
+    }
+    return cell;
+  };
+
+  for (const row of checkinDays) {
+    if (!visibleEmployees.has(row.employee_id)) continue;
+    const day = Number(row.date.slice(8, 10));
+    dayCell(row.employee_id, day).work_hours = calculateDailyWorkHours(row.time_in, row.time_out, snapshotShift(row));
+  }
+  for (const row of overtimeDays) {
+    if (!visibleEmployees.has(row.employee_id)) continue;
+    dayCell(row.employee_id, Number(row.day)).overtime_hours = Number(row.hours) || 0;
+  }
+
   return json({
     data: results.map((row) => ({
       ...row,
       work_hours: Number((Number(row.actual_days ?? 0) * 8).toFixed(2)),
+      daily: [...(dailyByEmployee.get(Number(row.employee_id))?.values() ?? [])].sort((a, b) => a.day - b.day),
     })),
     period,
   });

@@ -13,6 +13,10 @@ export interface ExcelColumn {
   align?: "left" | "right" | "center";
   format?: "money" | "int" | "text";
   width?: number; // px
+  /** Màu nền ARGB cho cột đặc biệt (VD: ngày Chủ nhật). */
+  fill?: string;
+  headerFill?: string;
+  fontColor?: string;
 }
 
 export interface ExcelExportOptions {
@@ -112,8 +116,8 @@ export async function exportStyledExcel(opts: ExcelExportOptions): Promise<void>
   columns.forEach((c, i) => {
     const cell = headerRow.getCell(i + 1);
     cell.value = c.label;
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: HEADER_BG } };
-    cell.font = { color: { argb: "FFFFFFFF" }, bold: true, size: 10 };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: c.headerFill ?? HEADER_BG } };
+    cell.font = { color: { argb: c.fontColor ?? "FFFFFFFF" }, bold: true, size: 10 };
     cell.alignment = { horizontal: c.align ?? "left", vertical: "middle" };
     cell.border = {
       top: { style: "thin", color: { argb: NAVY } },
@@ -138,7 +142,7 @@ export async function exportStyledExcel(opts: ExcelExportOptions): Promise<void>
       cell.alignment = { horizontal: c.align ?? (isNum ? "right" : "left"), vertical: "middle" };
       const fmt = numFmt(c.format, isNum);
       if (fmt) cell.numFmt = fmt;
-      if (zebra) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: ZEBRA } };
+      if (c.fill || zebra) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: c.fill ?? ZEBRA } };
       cell.border = {
         top: { style: "thin", color: { argb: BORDER } },
         bottom: { style: "thin", color: { argb: BORDER } },

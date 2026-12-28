@@ -476,6 +476,7 @@ export function DataTable<Row>({
                       frozenLeft[c.id] != null ? "z-30" : "z-20",
                       c.align === "right" && "text-right",
                       c.align === "center" && "text-center",
+                      c.headClass,
                     )}
                   >
                     <span
