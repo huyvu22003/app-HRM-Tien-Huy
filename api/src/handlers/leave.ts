@@ -146,7 +146,19 @@ export function buildLeaveMonthStats(
 // dùng Trưởng phòng được khai báo cho bộ phận (hoặc theo chức danh) thay thế.
 export const LEVEL_ONE_APPROVER_SQL = `
   COALESCE(
-    e.manager_employee_id,
+    (
+      SELECT direct_manager.id FROM employees direct_manager
+      WHERE direct_manager.id = e.manager_employee_id
+        AND direct_manager.department_id = e.department_id
+        AND direct_manager.status = 'Đang làm việc'
+        AND (
+          direct_manager.position LIKE '%Tổ trưởng%'
+          OR direct_manager.level LIKE '%Tổ trưởng%'
+          OR direct_manager.position LIKE '%Trưởng phòng%'
+          OR direct_manager.level LIKE '%Trưởng phòng%'
+        )
+      LIMIT 1
+    ),
     (
       SELECT team_lead.id FROM employees team_lead
       WHERE team_lead.department_id = e.department_id
@@ -154,7 +166,13 @@ export const LEVEL_ONE_APPROVER_SQL = `
         AND (team_lead.position LIKE '%Tổ trưởng%' OR team_lead.level LIKE '%Tổ trưởng%')
       ORDER BY team_lead.id LIMIT 1
     ),
-    d.head_employee_id,
+    (
+      SELECT configured_head.id FROM employees configured_head
+      WHERE configured_head.id = d.head_employee_id
+        AND configured_head.department_id = e.department_id
+        AND configured_head.status = 'Đang làm việc'
+      LIMIT 1
+    ),
     (
       SELECT department_head.id FROM employees department_head
       WHERE department_head.department_id = e.department_id
@@ -191,13 +209,16 @@ async function isHrEmployee(env: Env, employeeId: number): Promise<boolean> {
  *   - Đơn của nhân viên Nhân sự (HR) chuyển thẳng Ban Giám đốc duyệt, để HR
  *     không tự duyệt cấp 2 đơn của chính mình. Không ghi dấu duyệt cấp 1/2.
  *   - Tổ trưởng tự xin nghỉ: coi như đã xác nhận cấp 1, chuyển HR.
+ *   - Bộ phận không có Tổ trưởng/Trưởng phòng: bỏ qua cấp 1, chuyển HR.
  *   - Còn lại bắt đầu từ cấp 1.
  */
 export function getInitialLeaveWorkflow(
   role: string,
   applicantIsHr = false,
+  hasLevelOneApprover = true,
 ): { status: "pending" | "approved_l1" | "approved_l2"; currentStep: 1 | 2 | 3 } {
   if (applicantIsHr) return { status: "approved_l2", currentStep: 3 };
+  if (!hasLevelOneApprover) return { status: "approved_l1", currentStep: 2 };
   return role === "lead"
     ? { status: "approved_l1", currentStep: 2 }
     : { status: "pending", currentStep: 1 };
@@ -440,9 +461,14 @@ export async function createLeaveRequest(request: Request, env: Env, userId: num
   const toDate = body.toDate as string;
   const days = body.days as number;
 
-  const employee = await env.DB.prepare("SELECT id, join_date FROM employees WHERE id = ?")
+  const employee = await env.DB.prepare(
+    `SELECT e.id, e.join_date, (${LEVEL_ONE_APPROVER_SQL}) AS level_one_approver_id
+     FROM employees e
+     LEFT JOIN departments d ON d.id = e.department_id
+     WHERE e.id = ?`,
+  )
     .bind(body.employeeId)
-    .first<{ id: number; join_date: string | null }>();
+    .first<{ id: number; join_date: string | null; level_one_approver_id: number | null }>();
   if (!employee) return error("Không tìm thấy nhân viên", 404);
 
   if (role === "staff" || role === "lead") {
@@ -479,10 +505,15 @@ export async function createLeaveRequest(request: Request, env: Env, userId: num
   }
 
   const applicantIsHr = await isHrEmployee(env, body.employeeId);
-  // Tổ trưởng tự xin nghỉ được tính là đã xác nhận ở cấp Tổ trưởng và chuyển
-  // thẳng sang Nhân sự. Đơn của HR chuyển thẳng Ban Giám đốc.
+  // Tổ trưởng tự xin nghỉ được tính là đã xác nhận ở cấp Tổ trưởng. Bộ phận
+  // không có người duyệt cấp 1 cũng chuyển thẳng Nhân sự. Đơn của HR chuyển
+  // thẳng Ban Giám đốc.
   const selfApprovedByLead = role === "lead" && !applicantIsHr;
-  const initialWorkflow = getInitialLeaveWorkflow(role, applicantIsHr);
+  const initialWorkflow = getInitialLeaveWorkflow(
+    role,
+    applicantIsHr,
+    employee.level_one_approver_id !== null,
+  );
   const result = await env.DB.prepare(
     `INSERT INTO leave_requests
        (employee_id, type_code, from_date, to_date, days, reason, created_by,

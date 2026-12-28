@@ -43,6 +43,16 @@ describe("leave approval permissions", () => {
     expect(getLeaveApprovalStep("hr", 20, 10, "approved_l1")).toBe(2);
   });
 
+  it("moves requests from departments without a lead or department head straight to HR", () => {
+    expect(getInitialLeaveWorkflow("staff", false, false)).toEqual({ status: "approved_l1", currentStep: 2 });
+    expect(getInitialLeaveWorkflow("hr", false, false)).toEqual({ status: "approved_l1", currentStep: 2 });
+    expect(getLeaveApprovalStep("hr", 20, null, "approved_l1", 30, false)).toBe(2);
+  });
+
+  it("keeps level-one approval when the department has a lead or department head", () => {
+    expect(getInitialLeaveWorkflow("staff", false, true)).toEqual({ status: "pending", currentStep: 1 });
+  });
+
   it("allows each management level to reject before final approval without bypassing approval order", () => {
     expect(getLeaveRejectionStep("lead", 10, 10, "pending")).toBe(1);
     expect(getLeaveRejectionStep("hr", 20, 10, "pending")).toBe(2);
