@@ -8,8 +8,8 @@
  * Chấm công "chụp – lưu – đối chiếu sau":
  * 1. Bắt buộc bật GPS; camera mở NGAY TRONG APP (không chọn ảnh từ thư viện).
  * 2. Bấm chụp → xem lại → ghi nhận. Giờ chấm công lấy theo máy chủ.
- * 3. Sau khi chụp, máy thử chấm điểm giống ảnh hồ sơ ở chế độ nền (tối đa vài
- *    giây). Không tính được hay điểm thấp vẫn ghi nhận — HR xem lượt bị gắn cờ.
+ * 3. Sau khi chụp, máy bắt buộc kiểm tra trọn mặt, ảnh chụp trực tiếp và đối
+ *    chiếu với ảnh hồ sơ. Chỉ khi đạt đủ điều kiện mới được ghi nhận.
  * 4. Mỗi tài khoản chỉ chấm công trên 1 điện thoại (mã thiết bị, HR gỡ khi đổi máy).
  */
 
@@ -21,7 +21,7 @@ import { useQuery } from "@/lib/hooks";
 import { fetchTodayCheckin, saveCheckin, type ApiCheckin, type ApiShiftTimes, type CheckinFlag, type CheckinLocationPolicy } from "@/lib/api";
 import { describeDevice, getDeviceId } from "@/lib/device-id";
 import { OFFICE_SHIFT, lateMinutes, latePenaltyMinutes, shiftLabel } from "@/lib/work-time";
-import { FACE_MATCH_THRESHOLD as MATCH_THRESHOLD } from "@/lib/checkin-rules";
+import { FACE_LIVE_THRESHOLD, FACE_MATCH_THRESHOLD as MATCH_THRESHOLD, FACE_REAL_THRESHOLD } from "@/lib/checkin-rules";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { type Go, todayLabel } from "./nav";
 import { ItSelfieTest } from './it-selfie-test';
@@ -34,14 +34,13 @@ const MATCH_BUDGET_MS = 30000;
 const WORKPLACE = "Xưởng Cơ khí Tiến Huy — Xưởng A";
 type Geo = { lat: number; lng: number; acc: number } | null;
 type Step = "capture" | "confirm" | "done";
-/** Đối chiếu ảnh hồ sơ chạy nền sau khi chụp — không bao giờ chặn chấm công. */
 /**
  * Kết quả đối chiếu ảnh vừa chụp với ảnh hồ sơ — BẮT BUỘC khớp mới được ghi nhận.
  * noface: không thấy đúng một khuôn mặt rõ; error: máy không chạy được bộ đối chiếu.
  */
 type Match =
   | { status: "pending" }
-  | { status: "done"; similarity: number; real: number; live: number }
+  | { status: "done"; similarity: number; real: number; live: number; fullyVisible: boolean }
   | { status: "noface" | "error"; message: string };
 type Engine = { status: "loading" } | { status: "ready"; reference: number[] } | { status: "error"; message: string };
 
@@ -149,7 +148,13 @@ async function matchSnapshot(canvas: HTMLCanvasElement, reference: number[]): Pr
   if (!result.face || !sane(result.similarity)) {
     return { status: "noface", message: "Không thấy rõ đúng một khuôn mặt. Nhìn thẳng camera, đủ sáng, chỉ một người trong khung rồi chụp lại." };
   }
-  return { status: "done", similarity: result.similarity, real: sane(result.real) ? result.real : 0, live: sane(result.live) ? result.live : 0 };
+  return {
+    status: "done",
+    similarity: result.similarity,
+    real: sane(result.real) ? result.real : 0,
+    live: sane(result.live) ? result.live : 0,
+    fullyVisible: result.fullyVisible,
+  };
 }
 
 /** Dòng mô tả ca đang chấm: "Ca 2 · 14:00–22:00", ca đêm của hôm trước ghi rõ ngày. */
@@ -347,6 +352,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
         faceSimilarity: match.similarity,
         faceReal: match.real,
         faceLive: match.live,
+        faceFullyVisible: match.fullyVisible,
         deviceId: getDeviceId(),
         deviceLabel,
       });
@@ -366,7 +372,9 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
     }
   }
 
-  const matched = match.status === "done" && match.similarity >= MATCH_THRESHOLD;
+  const faceFramed = match.status === "done" && match.fullyVisible;
+  const liveCapture = match.status === "done" && match.real >= FACE_REAL_THRESHOLD && match.live >= FACE_LIVE_THRESHOLD;
+  const matched = match.status === "done" && match.similarity >= MATCH_THRESHOLD && faceFramed && liveCapture;
   // Cùng quy tắc với bảng công: trễ dưới 15 phút chưa trừ công, từ 15 phút trừ theo nấc 30 phút.
   const lateBy = stamp && (savedMode ?? mode) === "in" ? lateMinutes(stamp.time, activeShift) : 0;
   const latePenalty = stamp && (savedMode ?? mode) === "in" ? latePenaltyMinutes(stamp.time, activeShift) : 0;
@@ -403,8 +411,12 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
       : match.status === "done" ? `${Math.round(match.similarity * 100)}%${matched ? "" : " · chưa khớp"}`
       : "Chưa đối chiếu được";
     const matchOk = matched;
-    const matchProblem = match.status === "done" && !matched
-      ? `Ảnh chưa khớp ảnh hồ sơ (cần ≥ ${Math.round(MATCH_THRESHOLD * 100)}%). Nhìn thẳng camera, bỏ khẩu trang/mũ, đủ sáng rồi chụp lại.`
+    const matchProblem = match.status === "done" && !faceFramed
+      ? "Chưa thấy trọn khuôn mặt. Đưa máy xa hơn, để toàn bộ khuôn mặt trong khung và nhìn thẳng camera."
+      : match.status === "done" && !liveCapture
+        ? "Ảnh chưa đạt kiểm tra chụp trực tiếp. Không dùng ảnh in, ảnh trên màn hình hoặc ảnh chụp lại."
+        : match.status === "done" && match.similarity < MATCH_THRESHOLD
+          ? `Khuôn mặt chưa khớp ảnh hồ sơ nhân viên (cần ≥ ${Math.round(MATCH_THRESHOLD * 100)}%). Nhìn thẳng camera, bỏ khẩu trang/mũ, đủ sáng rồi chụp lại.`
       : match.status === "noface" || match.status === "error" ? match.message : null;
     return (
       <div className="flex h-full flex-col bg-white">
@@ -416,6 +428,8 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
             </div>
             <MCard className="px-4">
               <Row icon={match.status === "pending" ? <Loader2 size={18} className="animate-spin text-[var(--color-text-lighter)]" /> : <ScanFace size={18} className={matchOk ? "text-[var(--color-success)]" : "text-[var(--color-warning)]"} />} label={testMode ? 'Giống ảnh mẫu thử' : 'Giống ảnh hồ sơ'} value={matchText} ok={matchOk} />
+              <Row icon={<ScanFace size={18} className={faceFramed ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"} />} label="Trọn khuôn mặt" value={faceFramed ? "Đạt" : "Chưa đạt"} ok={faceFramed} />
+              <Row icon={<Camera size={18} className={liveCapture ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"} />} label="Ảnh chụp trực tiếp" value={liveCapture ? "Đạt" : "Chưa đạt"} ok={liveCapture} />
               <Row icon={<LocateFixed size={18} className={locationValid ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"} />} label="Vị trí GPS" value={locationMessage} ok={locationValid} />
               <Row icon={<Smartphone size={18} className="text-[var(--color-accent)]" />} label="Điện thoại" value={deviceLabel} />
               <Row icon={<Clock size={18} className="text-[var(--color-accent)]" />} label={testMode ? 'Giờ thử' : mode === "out" ? 'Giờ ra' : 'Giờ vào'} value={testMode || mode === "out" ? stamp?.time || '—' : `${stamp?.time} · ${lateText}`} last />

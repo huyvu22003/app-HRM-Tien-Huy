@@ -4,7 +4,7 @@ import { getActorEmployeeScope } from "./access-scope";
 import { getItSelfieTester, getTodayItSelfieTest, saveItSelfieTest, canReadItTestPhoto, decodeTestPhoto, vietnamTestStamp } from './it-selfie-test';
 
 import { getCheckinLocationPolicy, validateCheckinLocation } from "./checkin-location";
-import { checkinFlag, deviceLabel, parseFaceScore, requireFaceMatch, validDeviceId } from "./checkin-validation";
+import { checkinFlag, deviceLabel, parseFaceScore, requireFaceCapture, validDeviceId } from "./checkin-validation";
 import { syncCheckinsToAttendance } from "./attendance";
 import { addDays, pickWorkDate, resolveShift, snapshotShift, snapshotValues, type ResolvedShift, type ShiftSnapshotRow } from "./shifts";
 
@@ -86,9 +86,11 @@ interface CheckinBody {
   photo?: string; // data URL
   /** Điểm giống ảnh hồ sơ do máy tính (0..1); bỏ trống nếu máy không tính được. */
   faceSimilarity?: number | null;
-  /** Điểm chống ảnh giả (0..1) do máy tính — thấp thì gắn cờ "suspect". */
+  /** Điểm chống ảnh giả và khuôn mặt sống (0..1) do máy tính. */
   faceReal?: number | null;
   faceLive?: number | null;
+  /** Máy đã xác nhận đúng một khuôn mặt nằm trọn trong khung và nhìn thẳng. */
+  faceFullyVisible?: boolean;
   /** Mã ngẫu nhiên app tạo và lưu trên điện thoại — gắn tài khoản với 1 máy. */
   deviceId?: string;
   deviceLabel?: string;
@@ -115,7 +117,7 @@ export async function ensureDevice(env: Env, userId: number, deviceId: string, l
 /**
  * POST /api/attendance/checkin — ghi nhận chấm công vào/ra kèm ảnh selfie + toạ độ.
  * Ảnh bằng chứng bắt buộc lưu R2; giờ chấm công lấy từ máy chủ (Việt Nam).
- * Điểm khuôn mặt KHÔNG chặn chấm công — chỉ dùng để gắn cờ cho HR đối chiếu.
+ * Bắt buộc trọn mặt, ảnh chụp trực tiếp và khớp ảnh hồ sơ trước khi lưu.
  */
 export async function saveCheckin(request: Request, env: Env, userId: number): Promise<Response> {
   const tester = await getItSelfieTester(env, userId);
@@ -141,8 +143,8 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
   const real = parseFaceScore(body.faceReal);
   const live = parseFaceScore(body.faceLive);
   if (score === "invalid" || real === "invalid" || live === "invalid") return error('Kết quả đối chiếu khuôn mặt không hợp lệ', 400);
-  const matchError = requireFaceMatch(score);
-  if (matchError) return error(matchError, 403);
+  const captureError = requireFaceCapture(score, real, live, body.faceFullyVisible);
+  if (captureError) return error(captureError, 403);
   const photo = decodeTestPhoto(body.photo, 5 * 1024 * 1024);
   if (!photo) return error('Cần ảnh selfie JPEG/PNG hợp lệ, tối đa 5 MB', 400);
   if (!env.STORAGE) return error('Kho ảnh chưa sẵn sàng, chưa ghi nhận chấm công', 503);

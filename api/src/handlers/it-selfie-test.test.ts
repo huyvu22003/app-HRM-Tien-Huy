@@ -5,7 +5,7 @@ import { decodeTestPhoto, deleteItSelfieTests, isItSelfieTester, listItSelfieTes
 
 const tester = { id: 77, phone: '0937454099', role: 'super', active: 1, photo_url: null };
 const image = `data:image/jpeg;base64,${btoa(String.fromCharCode(255,216,255,224,0,16,74,70,73,70))}`;
-const valid = { type: 'in', time: '99:99', lat: 10.7, lng: 106.6, accuracy: 5, photo: image, faceSimilarity: 0.8, faceReal: 0.9, faceLive: 0.9, blinkVerified: true };
+const valid = { type: 'in', time: '99:99', lat: 10.7, lng: 106.6, accuracy: 5, photo: image, faceSimilarity: 0.8, faceReal: 0.9, faceLive: 0.9, faceFullyVisible: true };
 const request = (body: unknown) => new Request('https://test/api/attendance/checkin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 function fixture(user: typeof tester | null = tester, hasReference = true) {
@@ -73,6 +73,8 @@ describe('isolated IT selfie mode', () => {
     // Chấm thử dùng đúng quy tắc chấm thật: thiếu điểm hoặc không khớp ảnh mẫu → từ chối.
     expect(validateTestInput({ ...valid, faceSimilarity: undefined, faceReal: undefined, faceLive: undefined })).toMatch(/chưa đối chiếu/);
     expect(validateTestInput({ ...valid, faceSimilarity: 0.4 })).toMatch(/không khớp/);
+    expect(validateTestInput({ ...valid, faceFullyVisible: false })).toMatch(/trọn khuôn mặt/);
+    expect(validateTestInput({ ...valid, faceReal: 0.2 })).toMatch(/chụp trực tiếp/);
     expect(decodeTestPhoto(image)).not.toBeNull();
     expect(decodeTestPhoto('data:image/jpeg;base64,YWJjZA==')).toBeNull();
     expect(decodeTestPhoto('data:text/html;base64,YWJjZA==')).toBeNull();

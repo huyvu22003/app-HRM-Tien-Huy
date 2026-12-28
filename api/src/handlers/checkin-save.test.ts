@@ -4,7 +4,7 @@ import { saveCheckin } from './checkin';
 
 const photo = `data:image/jpeg;base64,${btoa(String.fromCharCode(255,216,255,224,0,16,74,70,73,70))}`;
 const DEVICE = '0f8c2a7e-6d1b-4c33-9a10-5b7e2d9f1c44';
-const valid = { type: 'in', time: '99:99', lat: 10.7, lng: 106.6, accuracy: 5, photo, faceSimilarity: .8, deviceId: DEVICE, deviceLabel: 'iPhone · Safari' };
+const valid = { type: 'in', time: '99:99', lat: 10.7, lng: 106.6, accuracy: 5, photo, faceSimilarity: .8, faceReal: .9, faceLive: .9, faceFullyVisible: true, deviceId: DEVICE, deviceLabel: 'iPhone · Safari' };
 const request = (body: unknown) => new Request('https://test/api/attendance/checkin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 function fixture() {
   let row: Record<string, unknown> | null = null;
@@ -134,11 +134,20 @@ describe('official selfie check-in persistence', () => {
     expect(res.status).toBe(403);
     expect(f.put).not.toHaveBeenCalled();
   });
-  it('records a matching face with a low anti-spoof score but flags it as suspect', async () => {
+  it('rejects a matching face when anti-spoof or liveness fails', async () => {
     const f = fixture();
     const res = await saveCheckin(request({ ...valid, faceSimilarity: 0.8, faceReal: 0.2, faceLive: 0.9 }), f.env, 1);
-    expect(res.status).toBe(201);
-    expect(await res.json()).toMatchObject({ flag: 'suspect' });
+    expect(res.status).toBe(403);
+    expect(f.put).not.toHaveBeenCalled();
+    const live = await saveCheckin(request({ ...valid, faceLive: 0.2 }), f.env, 1);
+    expect(live.status).toBe(403);
+    expect(f.put).not.toHaveBeenCalled();
+  });
+  it('rejects a cropped or partial face before storing it', async () => {
+    const f = fixture();
+    const res = await saveCheckin(request({ ...valid, faceFullyVisible: false }), f.env, 1);
+    expect(res.status).toBe(403);
+    expect(f.put).not.toHaveBeenCalled();
   });
   it('rejects a malformed anti-spoof score', async () => {
     const f = fixture();

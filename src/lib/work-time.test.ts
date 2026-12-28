@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { REMINDER_WINDOWS, reminderWindows, calculateDailyWorkHours, latePenaltyMinutes, lateMinutes, penaltyMinutes, reminderSummary, toMinutes } from "./work-time";
-import { FACE_MATCH_THRESHOLD, FACE_REAL_THRESHOLD, faceMatchError } from "./checkin-rules";
+import { FACE_LIVE_THRESHOLD, FACE_MATCH_THRESHOLD, FACE_REAL_THRESHOLD, faceCaptureError, faceMatchError } from "./checkin-rules";
 
 describe("shared work-time rules", () => {
   it("parses clock times", () => {
@@ -32,12 +32,15 @@ describe("shared work-time rules", () => {
 
 describe("shared face thresholds", () => {
   it("keeps the agreed thresholds", () => {
-    expect(FACE_MATCH_THRESHOLD).toBe(0.55);
+    expect(FACE_MATCH_THRESHOLD).toBe(0.7);
     expect(FACE_REAL_THRESHOLD).toBe(0.6);
+    expect(FACE_LIVE_THRESHOLD).toBe(0.6);
   });
   it("requires a score at or above the match threshold", () => {
     expect(faceMatchError(undefined)).toMatch(/chưa đối chiếu/);
-    expect(faceMatchError(0.54)).toMatch(/không khớp/);
-    expect(faceMatchError(0.55)).toBeNull();
+    expect(faceMatchError(0.69)).toMatch(/không khớp/);
+    expect(faceMatchError(0.7)).toBeNull();
+    expect(faceCaptureError(0.8, 0.9, 0.9, false)).toMatch(/trọn khuôn mặt/);
+    expect(faceCaptureError(0.8, 0.4, 0.9, true)).toMatch(/chụp trực tiếp/);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkinFlag, deviceLabel, parseFaceScore, requireFaceMatch, validDeviceId } from "./checkin-validation";
+import { checkinFlag, deviceLabel, parseFaceScore, requireFaceCapture, validDeviceId } from "./checkin-validation";
 
 describe("photo check-in validation", () => {
   it("accepts missing face scores (device could not compute) but rejects impossible ones", () => {
@@ -9,10 +9,10 @@ describe("photo check-in validation", () => {
     for (const bad of [NaN, Infinity, -0.1, 1.01, "0.8"]) expect(parseFaceScore(bad)).toBe("invalid");
   });
 
-  it("flags by the unchanged 0.55 threshold and marks unscored photos for review", () => {
+  it("flags by the strict 0.70 threshold and marks unscored photos for review", () => {
     expect(checkinFlag("k", 0.8)).toBe("match");
-    expect(checkinFlag("k", 0.55)).toBe("match");
-    expect(checkinFlag("k", 0.42)).toBe("mismatch");
+    expect(checkinFlag("k", 0.7)).toBe("match");
+    expect(checkinFlag("k", 0.69)).toBe("mismatch");
     expect(checkinFlag("k", null)).toBe("unchecked");
     expect(checkinFlag(null, 0.9)).toBeNull();
   });
@@ -24,9 +24,12 @@ describe("photo check-in validation", () => {
   });
 
   it("requires a profile-photo match before a check-in is recorded", () => {
-    expect(requireFaceMatch(null)).toMatch(/chưa đối chiếu/);
-    expect(requireFaceMatch(0.54)).toMatch(/không khớp/);
-    expect(requireFaceMatch(0.55)).toBeNull();
+    expect(requireFaceCapture(null, 0.9, 0.9, true)).toMatch(/chưa đối chiếu/);
+    expect(requireFaceCapture(0.69, 0.9, 0.9, true)).toMatch(/không khớp/);
+    expect(requireFaceCapture(0.7, 0.9, 0.9, true)).toBeNull();
+    expect(requireFaceCapture(0.9, 0.9, 0.9, false)).toMatch(/trọn khuôn mặt/);
+    expect(requireFaceCapture(0.9, 0.5, 0.9, true)).toMatch(/chụp trực tiếp/);
+    expect(requireFaceCapture(0.9, 0.9, 0.5, true)).toMatch(/chụp trực tiếp/);
   });
 
   it("accepts only app-generated device ids", () => {

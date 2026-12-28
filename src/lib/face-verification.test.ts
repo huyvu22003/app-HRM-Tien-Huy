@@ -4,7 +4,7 @@ const mock = vi.hoisted(() => ({ engine: {
   load: vi.fn(), detect: vi.fn(), match: { similarity: vi.fn() },
 } }));
 vi.mock('@/vendor/human.esm.js', () => ({ default: vi.fn(function () { return mock.engine; }) }));
-const result = { face: [{ embedding: [1, 2], faceScore: .99, box: [0, 0, 200, 200], real: .9, live: .9 }], gesture: [] };
+const result = { face: [{ embedding: [1, 2], faceScore: .99, box: [160, 90, 320, 360], boxRaw: [.25, .125, .5, .5], real: .9, live: .9 }], gesture: [] };
 beforeEach(() => {
   vi.resetModules();
   mock.engine.config = { cacheSensitivity: .01, face: { detector: { skipFrames: 99, skipTime: 2500 } } };
@@ -60,5 +60,12 @@ describe('fresh snapshot inference', () => {
       analyzeLiveFace(document.createElement('video'), [1, 2]),
     ]);
     expect(mock.engine.detect).toHaveBeenCalledTimes(3);
+  });
+  it('rejects a face cut by an image edge or too small in the frame', async () => {
+    const { isFaceFullyVisible } = await import('./face-verification');
+    const base = result.face[0] as never;
+    expect(isFaceFullyVisible(base, 640, 720)).toBe(true);
+    expect(isFaceFullyVisible({ ...result.face[0], boxRaw: [.25, .7, .5, .4] } as never, 640, 720)).toBe(false);
+    expect(isFaceFullyVisible({ ...result.face[0], boxRaw: [.45, .4, .1, .15] } as never, 640, 720)).toBe(false);
   });
 });

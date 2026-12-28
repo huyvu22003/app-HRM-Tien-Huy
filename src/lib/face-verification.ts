@@ -97,17 +97,36 @@ export interface LiveFaceResult {
   similarity: number;
   real: number;
   live: number;
+  fullyVisible: boolean;
+}
+
+/** Khuôn mặt phải đủ lớn, không chạm mép ảnh và gần chính diện. */
+export function isFaceFullyVisible(face: FaceResult, width: number, height: number): boolean {
+  const raw = face.boxRaw?.length === 4
+    ? face.boxRaw
+    : width > 0 && height > 0
+      ? [face.box[0] / width, face.box[1] / height, face.box[2] / width, face.box[3] / height]
+      : null;
+  if (!raw) return false;
+  const [x, y, w, h] = raw;
+  if (![x, y, w, h].every(Number.isFinite)) return false;
+  const insideFrame = x >= 0.03 && y >= 0.03 && x + w <= 0.97 && y + h <= 0.97;
+  const usefulSize = w >= 0.18 && h >= 0.22 && w <= 0.78 && h <= 0.88;
+  const clearFace = Number.isFinite(face.faceScore) && face.faceScore >= 0.85;
+  const angle = face.rotation?.angle;
+  const frontal = !angle || (Math.abs(angle.roll) <= 20 && Math.abs(angle.yaw) <= 20 && Math.abs(angle.pitch) <= 20);
+  return insideFrame && usefulSize && clearFace && frontal;
 }
 
 export async function analyzeLiveFace(video: HTMLVideoElement | HTMLCanvasElement, reference: number[], fresh = false): Promise<LiveFaceResult> {
   const human = await getEngine();
   const result = await detect(human, video, fresh);
   if (result.face.length !== 1 || !result.face[0].embedding?.length) {
-    return { face: null, gestures: [], similarity: 0, real: 0, live: 0 };
+    return { face: null, gestures: [], similarity: 0, real: 0, live: 0, fullyVisible: false };
   }
   const face = result.face[0];
   const embedding = face.embedding;
-  if (!embedding) return { face: null, gestures: [], similarity: 0, real: 0, live: 0 };
+  if (!embedding) return { face: null, gestures: [], similarity: 0, real: 0, live: 0, fullyVisible: false };
   const gestures = result.gesture.map((item) => item.gesture);
   const similarity = human.match.similarity(embedding, reference, {
     order: 2,
@@ -121,5 +140,10 @@ export async function analyzeLiveFace(video: HTMLVideoElement | HTMLCanvasElemen
     similarity,
     real: face.real ?? 0,
     live: face.live ?? 0,
+    fullyVisible: isFaceFullyVisible(
+      face,
+      "videoWidth" in video ? video.videoWidth : video.width,
+      "videoHeight" in video ? video.videoHeight : video.height,
+    ),
   };
 }

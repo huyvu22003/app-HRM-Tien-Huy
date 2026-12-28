@@ -725,6 +725,8 @@ export function saveCheckin(data: {
   faceSimilarity: number | null;
   faceReal?: number | null;
   faceLive?: number | null;
+  /** Đúng một khuôn mặt trọn vẹn, nhìn thẳng và không chạm mép ảnh. */
+  faceFullyVisible: boolean;
   deviceId: string;
   deviceLabel?: string;
 }) {

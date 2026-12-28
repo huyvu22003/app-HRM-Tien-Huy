@@ -1,15 +1,15 @@
 /**
  * Chấm công selfie: chụp 1 ảnh → BẮT BUỘC khớp ảnh hồ sơ → lưu.
  * - Phải ở trong hàng rào GPS công ty (checkin-location.ts).
- * - Điểm giống ảnh hồ sơ phải ≥ 0.55 (ngưỡng cũ, không hạ) mới ghi nhận.
- * - Điểm chống ảnh giả (real) thấp → vẫn ghi nhận nhưng gắn cờ "suspect" cho HR.
+ * - Điểm giống ảnh hồ sơ phải đạt ngưỡng chung mới ghi nhận.
+ * - Bắt buộc thấy trọn mặt và đạt cả kiểm tra ảnh thật + khuôn mặt sống.
  * - Mỗi tài khoản chỉ chấm công từ MỘT điện thoại đã gắn (deviceId).
  * Lưu ý: điểm do máy người dùng tính và gửi lên; máy chủ không chạy lại mô hình.
  */
 
-import { FACE_MATCH_THRESHOLD, FACE_REAL_THRESHOLD, faceMatchError } from "../../../src/lib/checkin-rules";
+import { FACE_LIVE_THRESHOLD, FACE_MATCH_THRESHOLD, FACE_REAL_THRESHOLD, faceCaptureError } from "../../../src/lib/checkin-rules";
 
-export { FACE_MATCH_THRESHOLD, FACE_REAL_THRESHOLD };
+export { FACE_LIVE_THRESHOLD, FACE_MATCH_THRESHOLD, FACE_REAL_THRESHOLD };
 
 /** Điểm do máy người dùng gửi: số 0..1, hoặc null/undefined = không đo được. */
 export function parseFaceScore(value: unknown): number | null | "invalid" {
@@ -35,8 +35,8 @@ export function checkinFlag(photoKey: string | null, score: number | null | unde
 }
 
 /** Lỗi nếu ảnh chưa đủ điều kiện ghi nhận (thiếu điểm hoặc không khớp ảnh hồ sơ). */
-export function requireFaceMatch(score: number | null): string | null {
-  return faceMatchError(score);
+export function requireFaceCapture(score: number | null, real: number | null, live: number | null, fullyVisible: boolean | undefined): string | null {
+  return faceCaptureError(score, real, live, fullyVisible);
 }
 
 /** Nhãn ngắn mô tả máy (hiển thị cho HR), cắt gọn, bỏ ký tự lạ. */
