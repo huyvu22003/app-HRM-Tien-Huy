@@ -1,3 +1,14 @@
+## Cách cầm máy 40–50 cm — 29/12/2026
+
+- Hướng dẫn camera: giữ máy khoảng 40–50 cm, ngang tầm mắt, đủ sáng; không cần mặt lấp đầy khung.
+- Khoảng cách là hướng dẫn thao tác, không giả định đo được centimet bằng camera đơn.
+- Kiểm tra trọn mặt không dùng ngưỡng tỷ lệ chiều rộng/cao cố định nữa. Dùng biên mesh,
+  đủ chi tiết (ít nhất 100px mỗi chiều trong ảnh thực sự được phân tích), độ rõ và góc chính diện.
+- Camera preview dùng object-contain để hiển thị toàn ảnh thay vì cắt ảnh bằng object-cover.
+- Không đổi điểm khớp 70%, real/live 60%, GPS hay kiểm tra chụp trực tiếp; vẫn đối chiếu ảnh hồ sơ.
+- Test thêm chân dung/ngang/tablet có khoảng trống quanh mặt; ảnh thiếu chi tiết, cắt mặt,
+  nghiêng quá mức hoặc không đạt các điều kiện nhận diện vẫn bị chặn.
+
 ## Chất lượng ảnh hồ sơ — 29/12/2026
 
 - Ảnh hồ sơ trước đây được thu nhỏ cạnh dài còn 320px nhưng cũng dùng làm ảnh đối chiếu.

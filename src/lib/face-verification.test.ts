@@ -75,31 +75,56 @@ describe('fresh snapshot inference', () => {
       meshRaw: mesh(.2657, .3562, .4174, .3108),
       rotation: { angle: { pitch: .0574, yaw: .0053, roll: -.0497 } } } as never;
     expect(isFaceFullyVisible(face, 508, 904)).toBe(true);
-    expect(faceFramingIssue(face)).toBeNull();
+    expect(faceFramingIssue(face, 640, 720)).toBeNull();
   });
   it('checks real outline edges even when the padded box is inside the frame', async () => {
     const { faceFramingIssue } = await import('./face-verification');
     for (const bounds of [[.01, .3, .5, .4], [.3, .01, .4, .5], [.5, .3, .49, .4], [.3, .5, .4, .49]]) {
-      expect(faceFramingIssue({ ...result.face[0], meshRaw: mesh(...bounds as [number, number, number, number]) } as never)).toBe('edge');
+      expect(faceFramingIssue({ ...result.face[0], meshRaw: mesh(...bounds as [number, number, number, number]) } as never, 640, 720)).toBe('edge');
     }
   });
-  it('distinguishes a small face, a close face, poor clarity and missing landmarks', async () => {
+  it('requires detail and clarity without requiring the face to fill the frame', async () => {
     const { faceFramingIssue } = await import('./face-verification');
-    expect(faceFramingIssue({ ...result.face[0], meshRaw: mesh(.45, .4, .1, .15) } as never)).toBe('too-small');
-    expect(faceFramingIssue({ ...result.face[0], meshRaw: mesh(.05, .05, .9, .9) } as never)).toBe('too-close');
-    expect(faceFramingIssue({ ...result.face[0], faceScore: .6 } as never)).toBe('unclear');
-    expect(faceFramingIssue({ ...result.face[0], meshRaw: [] } as never)).toBe('unclear');
-    expect(faceFramingIssue({ ...result.face[0], meshRaw: mesh(NaN, .3, .4, .4) } as never)).toBe('unclear');
+    expect(faceFramingIssue({ ...result.face[0], meshRaw: mesh(.45, .4, .1, .15) } as never, 640, 720)).toBe('too-small');
+    expect(faceFramingIssue({ ...result.face[0], meshRaw: mesh(.05, .05, .9, .9) } as never, 640, 720)).toBeNull();
+    expect(faceFramingIssue({ ...result.face[0], faceScore: .6 } as never, 640, 720)).toBe('unclear');
+    expect(faceFramingIssue({ ...result.face[0], meshRaw: [] } as never, 640, 720)).toBe('unclear');
+    expect(faceFramingIssue({ ...result.face[0], meshRaw: mesh(NaN, .3, .4, .4) } as never, 640, 720)).toBe('unclear');
   });
   it('checks pose in radians and rejects invalid/missing pose', async () => {
     const { faceFramingIssue } = await import('./face-verification');
     for (const axis of ['pitch', 'yaw', 'roll']) {
       for (const value of [21 * Math.PI / 180, -21 * Math.PI / 180, NaN]) {
         const face = { ...result.face[0], rotation: { angle: { pitch: 0, yaw: 0, roll: 0, [axis]: value } } } as never;
-        expect(faceFramingIssue(face)).toBe('pose');
+        expect(faceFramingIssue(face, 640, 720)).toBe('pose');
       }
     }
-    expect(faceFramingIssue({ ...result.face[0], rotation: undefined } as never)).toBe('pose');
+    expect(faceFramingIssue({ ...result.face[0], rotation: undefined } as never, 640, 720)).toBe('pose');
+  });
+
+  it('accepts a clear complete face with space around it in portrait, landscape and tablet frames', async () => {
+    const { isFaceFullyVisible } = await import('./face-verification');
+    for (const [width, height] of [[960, 1280], [1280, 720], [1536, 2048]]) {
+      const face = { ...result.face[0], meshRaw: mesh(.42, .4, .16, .2) } as never;
+      expect(isFaceFullyVisible(face, width, height)).toBe(true);
+    }
+  });
+  it('measures minimum detail in processed pixels instead of a fixed frame percentage', async () => {
+    const { faceFramingIssue } = await import('./face-verification');
+    const face = { ...result.face[0], meshRaw: mesh(.4, .4, .16, .2) } as never;
+    expect(faceFramingIssue(face, 960, 1280)).toBeNull();
+    expect(faceFramingIssue(face, 320, 240)).toBe('too-small');
+    for (const size of [[0, 720], [640, 0], [NaN, 720], [640, Infinity]]) {
+      expect(faceFramingIssue(face, ...size as [number, number])).toBe('unclear');
+    }
+  });
+  it('uses the processed inference dimensions when deciding whether face detail is sufficient', async () => {
+    const { analyzeLiveFace } = await import('./face-verification');
+    const face = { ...result.face[0], meshRaw: mesh(.4, .4, .16, .2) };
+    mock.engine.detect.mockResolvedValueOnce({ ...result, face: [face], width: 960, height: 1280 });
+    expect((await analyzeLiveFace(document.createElement('canvas'), [1, 2], true)).fullyVisible).toBe(true);
+    mock.engine.detect.mockResolvedValueOnce({ ...result, face: [face], width: 320, height: 240 });
+    expect((await analyzeLiveFace(document.createElement('canvas'), [1, 2], true)).framingIssue).toBe('too-small');
   });
 
 });

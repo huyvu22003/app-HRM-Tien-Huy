@@ -25,7 +25,7 @@ import { FACE_LIVE_THRESHOLD, FACE_MATCH_THRESHOLD as MATCH_THRESHOLD, FACE_REAL
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { type Go, todayLabel } from "./nav";
 import { ItSelfieTest } from './it-selfie-test';
-import { FaceGuide } from './face-guide';
+import { FaceGuide, FACE_CAPTURE_GUIDANCE } from './face-guide';
 import { vietnamToday } from "@/components/ui/date-field";
 
 /** Thời gian tối đa cho một lần đối chiếu ảnh vừa chụp (mô hình đã tải sẵn). */
@@ -496,7 +496,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
           </div>
 
           <div className="relative h-[360px] overflow-hidden rounded-[20px] bg-[#26303a]">
-            <video ref={videoRef} playsInline muted className="h-full w-full object-cover" style={{ transform: "scaleX(-1)" }} />
+            <video ref={videoRef} playsInline muted className="h-full w-full object-contain" style={{ transform: "scaleX(-1)" }} />
             {camErr ? (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-white/80">
                 <CameraOff size={32} />
@@ -507,7 +507,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
               <>
                 <FaceGuide />
                 {!camReady && <div className="absolute inset-0 flex items-center justify-center text-white/80"><Loader2 size={26} className="animate-spin" /></div>}
-                <div className="absolute inset-x-3 bottom-3 rounded-xl bg-black/65 p-2.5 text-center text-[12.5px] font-semibold text-white">Nhìn thẳng camera, mặt nằm trong khung, đủ sáng</div>
+                <div className="absolute inset-x-3 bottom-3 rounded-xl bg-black/65 p-2.5 text-center text-[12.5px] font-semibold text-white">{FACE_CAPTURE_GUIDANCE}</div>
                 <div className="absolute left-3.5 top-3.5 flex items-center gap-1.5 rounded-[20px] bg-black/40 px-2.5 py-1 text-[11px] font-semibold text-white">
                   <span className="h-2 w-2 rounded-full bg-[#e5484d]" /> Camera trước
                 </div>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, Loader2, RotateCcw, X } from 'lucide-react';
 import { MButton } from './primitives';
+import { FACE_CAPTURE_GUIDANCE } from './face-guide';
 
 export function ReferenceCamera({ onCapture, onCancel }: { onCapture: (photo: string) => void; onCancel: () => void }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -57,7 +58,7 @@ export function ReferenceCamera({ onCapture, onCancel }: { onCapture: (photo: st
   }
 
   return <div className="space-y-3">
-    <p className="text-[12px] text-slate-600">Nhìn thẳng camera, giữ rõ mắt và toàn bộ khuôn mặt rồi bấm Chụp ảnh mẫu.</p>
+    <p className="text-[12px] text-slate-600">{FACE_CAPTURE_GUIDANCE}</p>
     <div className="relative overflow-hidden rounded-xl bg-slate-950">
       <video ref={videoRef} autoPlay muted playsInline onLoadedMetadata={() => setReady(true)} className="aspect-[3/4] max-h-[45dvh] w-full -scale-x-100 object-contain" aria-label="Camera chụp ảnh mẫu" />
       {!ready && !error && <div className="absolute inset-0 flex items-center justify-center gap-2 text-[12px] text-white"><Loader2 size={18} className="animate-spin" />Đang mở camera…</div>}
