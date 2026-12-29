@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mock = vi.hoisted(() => ({ engine: {
   config: { cacheSensitivity: .01, face: { detector: { skipFrames: 99, skipTime: 2500 } } },
-  load: vi.fn(), detect: vi.fn(), match: { similarity: vi.fn() },
+  mask: vi.fn(), load: vi.fn(), detect: vi.fn(), match: { similarity: vi.fn() },
 } }));
+vi.mock('./face-mask-verification', () => ({ prepareMaskDetector: vi.fn().mockResolvedValue(undefined), checkFaceUncovered: mock.engine.mask }));
 vi.mock('@/vendor/human.esm.js', () => ({ default: vi.fn(function () { return mock.engine; }) }));
 const mesh = (x: number, y: number, w: number, h: number) => Array.from({ length: 468 }, (_, i) => [x + (i % 2) * w, y + (Math.floor(i / 2) % 2) * h, 0]);
 const result = { face: [{ embedding: [1, 2], faceScore: .99, meshRaw: mesh(.25, .125, .5, .5), rotation: { angle: { pitch: 0, yaw: 0, roll: 0 } }, box: [160, 90, 320, 360], boxRaw: [.25, .125, .5, .5], real: .9, live: .9 }], gesture: [] };
@@ -10,6 +11,7 @@ beforeEach(() => {
   vi.resetModules();
   mock.engine.config = { cacheSensitivity: .01, face: { detector: { skipFrames: 99, skipTime: 2500 } } };
   mock.engine.load.mockReset().mockResolvedValue(undefined);
+  mock.engine.mask.mockReset().mockResolvedValue({ status: "clear", maskScore: .01, clearScore: .99 });
   mock.engine.match.similarity.mockReset().mockReturnValue(.8);
   mock.engine.detect.mockReset().mockImplementation(async (_input, config) => {
     if (config) mock.engine.config = { ...mock.engine.config, ...config };
@@ -125,6 +127,28 @@ describe('fresh snapshot inference', () => {
     expect((await analyzeLiveFace(document.createElement('canvas'), [1, 2], true)).fullyVisible).toBe(true);
     mock.engine.detect.mockResolvedValueOnce({ ...result, face: [face], width: 320, height: 240 });
     expect((await analyzeLiveFace(document.createElement('canvas'), [1, 2], true)).framingIssue).toBe('too-small');
+  });
+
+  it('blocks a masked face even when it is fully framed and has a high similarity score', async () => {
+    const { analyzeLiveFace } = await import('./face-verification');
+    mock.engine.detect.mockResolvedValueOnce({ ...result, width: 960, height: 1280 });
+    mock.engine.mask.mockResolvedValueOnce({ status: 'masked', maskScore: .99, clearScore: .01 });
+    const analysis = await analyzeLiveFace(document.createElement('canvas'), [1, 2], true);
+    expect(analysis.fullyVisible).toBe(true);
+    expect(analysis.similarity).toBe(.8);
+    expect(analysis.unobstructed).toBe(false);
+    expect(analysis.occlusionIssue).toBe('masked');
+  });
+  it('never treats an uncertain or failed mask check as a clear face', async () => {
+    const { analyzeLiveFace } = await import('./face-verification');
+    for (const status of ['uncertain', 'unavailable']) {
+      mock.engine.detect.mockResolvedValueOnce({ ...result, width: 960, height: 1280 });
+      if (status === 'uncertain') mock.engine.mask.mockResolvedValueOnce({ status, maskScore: .3, clearScore: .7 });
+      else mock.engine.mask.mockRejectedValueOnce(new Error('model unavailable'));
+      const analysis = await analyzeLiveFace(document.createElement('canvas'), [1, 2], true);
+      expect(analysis.unobstructed).toBe(false);
+      expect(analysis.occlusionIssue).toBe(status);
+    }
   });
 
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import Human, { type Config, type FaceResult } from "@/vendor/human.esm.js";
+import { checkFaceUncovered, prepareMaskDetector } from "./face-mask-verification";
 
 const config: Partial<Config> = {
   modelBasePath: "/human-models",
@@ -81,7 +82,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 }
 
 export async function loadReferenceDescriptor(photoUrl: string): Promise<number[]> {
-  const [human, image] = await Promise.all([getEngine(), loadImage(photoUrl)]);
+  const [human, image] = await Promise.all([getEngine(), loadImage(photoUrl), prepareMaskDetector().catch(() => { throw new Error("Chưa tải được bộ kiểm tra khẩu trang. Kiểm tra mạng rồi bấm Thử lại."); })]);
   const result = await detect(human, image, true);
   if (result.face.length !== 1 || !result.face[0].embedding?.length) {
     throw new Error("Ảnh hồ sơ phải có đúng một khuôn mặt nhìn rõ chính diện.");
@@ -89,6 +90,8 @@ export async function loadReferenceDescriptor(photoUrl: string): Promise<number[
   if (result.face[0].faceScore < 0.8 || result.face[0].box[2] < 100 || result.face[0].box[3] < 100) {
     throw new Error("Ảnh mẫu chưa rõ hoặc mặt quá nhỏ. Chụp lại ở chỗ đủ sáng, nhìn thẳng và đưa máy gần hơn.");
   }
+  const coverage = await checkFaceUncovered(image, result.face[0]);
+  if (coverage.status !== "clear") throw new Error("Ảnh hồ sơ cần nhìn rõ mũi và miệng, không đeo khẩu trang. Nhờ Nhân sự cập nhật ảnh rõ mặt.");
   return [...result.face[0].embedding];
 }
 
@@ -100,7 +103,16 @@ export interface LiveFaceResult {
   live: number;
   fullyVisible: boolean;
   framingIssue: FaceFramingIssue | null;
+  unobstructed: boolean;
+  occlusionIssue: FaceOcclusionIssue | null;
 }
+
+export type FaceOcclusionIssue = "masked" | "uncertain" | "unavailable";
+export const FACE_OCCLUSION_MESSAGES: Record<FaceOcclusionIssue, string> = {
+  masked: "Phát hiện khẩu trang hoặc vùng mũi, miệng bị che. Vui lòng tháo khẩu trang, để rõ mũi và miệng rồi chụp lại.",
+  uncertain: "Chưa xác nhận rõ vùng mũi và miệng. Bỏ vật che mặt, giữ máy ngang tầm mắt, đủ sáng rồi chụp lại.",
+  unavailable: "Chưa chạy được kiểm tra khẩu trang nên chưa thể ghi nhận. Kiểm tra mạng, tải lại trang rồi chụp lại.",
+};
 
 export type FaceFramingIssue = "unclear" | "edge" | "too-small" | "pose";
 
@@ -142,14 +154,25 @@ export async function analyzeLiveFace(video: HTMLVideoElement | HTMLCanvasElemen
   const human = await getEngine();
   const result = await detect(human, video, fresh);
   if (result.face.length !== 1 || !result.face[0].embedding?.length) {
-    return { face: null, gestures: [], similarity: 0, real: 0, live: 0, fullyVisible: false, framingIssue: "unclear" };
+    return { face: null, gestures: [], similarity: 0, real: 0, live: 0, fullyVisible: false, framingIssue: "unclear", unobstructed: false, occlusionIssue: "uncertain" };
   }
   const face = result.face[0];
   const embedding = face.embedding;
-  if (!embedding) return { face: null, gestures: [], similarity: 0, real: 0, live: 0, fullyVisible: false, framingIssue: "unclear" };
+  if (!embedding) return { face: null, gestures: [], similarity: 0, real: 0, live: 0, fullyVisible: false, framingIssue: "unclear", unobstructed: false, occlusionIssue: "uncertain" };
   const width = result.width || ("videoWidth" in video ? video.videoWidth : video.width);
   const height = result.height || ("videoHeight" in video ? video.videoHeight : video.height);
   const framingIssue = faceFramingIssue(face, width, height);
+  let unobstructed = false;
+  let occlusionIssue: FaceOcclusionIssue | null = "uncertain";
+  if (framingIssue === null) {
+    try {
+      const coverage = await checkFaceUncovered(video, face);
+      unobstructed = coverage.status === "clear";
+      occlusionIssue = coverage.status === "clear" ? null : coverage.status;
+    } catch {
+      occlusionIssue = "unavailable";
+    }
+  }
   const gestures = result.gesture.map((item) => item.gesture);
   const similarity = human.match.similarity(embedding, reference, {
     order: 2,
@@ -165,5 +188,7 @@ export async function analyzeLiveFace(video: HTMLVideoElement | HTMLCanvasElemen
     live: face.live ?? 0,
     fullyVisible: framingIssue === null,
     framingIssue,
+    unobstructed,
+    occlusionIssue,
   };
 }

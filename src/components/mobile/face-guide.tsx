@@ -1,4 +1,4 @@
-export const FACE_CAPTURE_GUIDANCE = "Giữ điện thoại khoảng 40–50 cm, ngang tầm mắt, đủ sáng. Để trọn mặt trong ảnh; không cần lấp đầy khung.";
+export const FACE_CAPTURE_GUIDANCE = "Giữ điện thoại khoảng 40–50 cm, ngang tầm mắt, đủ sáng. Tháo khẩu trang, để rõ mũi và miệng, trọn mặt trong ảnh; không cần lấp đầy khung.";
 
 /** Visual aid only; does not crop or restrict the face detector input. */
 export function FaceGuide() {

@@ -40,7 +40,7 @@ type Step = "capture" | "confirm" | "done";
  */
 type Match =
   | { status: "pending" }
-  | { status: "done"; similarity: number; real: number; live: number; fullyVisible: boolean; framingMessage: string | null }
+  | { status: "done"; similarity: number; real: number; live: number; fullyVisible: boolean; framingMessage: string | null; unobstructed: boolean; occlusionMessage: string | null }
   | { status: "noface" | "error"; message: string };
 type Engine = { status: "loading" } | { status: "ready"; reference: number[] } | { status: "error"; message: string };
 
@@ -142,7 +142,7 @@ async function prepareProfile(referencePhotoUrl: string): Promise<number[]> {
 
 /** Đối chiếu ảnh vừa chụp (chưa đóng dấu) với đặc trưng ảnh hồ sơ. */
 async function matchSnapshot(canvas: HTMLCanvasElement, reference: number[]): Promise<Match> {
-  const { analyzeLiveFace, FACE_FRAMING_MESSAGES } = await import("@/lib/face-verification");
+  const { analyzeLiveFace, FACE_FRAMING_MESSAGES, FACE_OCCLUSION_MESSAGES } = await import("@/lib/face-verification");
   const result = await analyzeLiveFace(canvas, reference, true);
   const sane = (n: number) => Number.isFinite(n) && n >= 0 && n <= 1;
   if (!result.face || !sane(result.similarity)) {
@@ -155,6 +155,8 @@ async function matchSnapshot(canvas: HTMLCanvasElement, reference: number[]): Pr
     live: sane(result.live) ? result.live : 0,
     fullyVisible: result.fullyVisible,
     framingMessage: result.framingIssue ? FACE_FRAMING_MESSAGES[result.framingIssue] : null,
+    unobstructed: result.unobstructed,
+    occlusionMessage: result.occlusionIssue ? FACE_OCCLUSION_MESSAGES[result.occlusionIssue] : null,
   };
 }
 
@@ -354,6 +356,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
         faceReal: match.real,
         faceLive: match.live,
         faceFullyVisible: match.fullyVisible,
+        faceUnobstructed: match.unobstructed,
         deviceId: getDeviceId(),
         deviceLabel,
       });
@@ -376,7 +379,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
   const faceFramed = match.status === "done" && match.fullyVisible;
   const photoReviewNeeded = match.status === "done" && (match.real < FACE_REAL_THRESHOLD || match.live < FACE_LIVE_THRESHOLD);
   const identityMatched = match.status === "done" && match.similarity >= MATCH_THRESHOLD;
-  const matched = match.status === "done" && faceCaptureError(match.similarity, match.fullyVisible) === null;
+  const matched = match.status === "done" && faceCaptureError(match.similarity, match.fullyVisible, match.unobstructed) === null;
   // Cùng quy tắc với bảng công: trễ dưới 15 phút chưa trừ công, từ 15 phút trừ theo nấc 30 phút.
   const lateBy = stamp && (savedMode ?? mode) === "in" ? lateMinutes(stamp.time, activeShift) : 0;
   const latePenalty = stamp && (savedMode ?? mode) === "in" ? latePenaltyMinutes(stamp.time, activeShift) : 0;
@@ -415,6 +418,8 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
     const matchOk = identityMatched;
     const matchProblem = match.status === "done" && !faceFramed
       ? match.framingMessage || "Máy chưa xác định rõ toàn bộ khuôn mặt. Giữ máy ngang tầm mắt, đủ sáng rồi chụp lại."
+      : match.status === "done" && !match.unobstructed
+        ? match.occlusionMessage || "Vui lòng tháo khẩu trang, để rõ mũi và miệng rồi chụp lại."
       : match.status === "done" && match.similarity < MATCH_THRESHOLD
           ? `Khuôn mặt chưa khớp ảnh hồ sơ nhân viên (cần ≥ ${Math.round(MATCH_THRESHOLD * 100)}%). Nhìn thẳng camera, bỏ khẩu trang/mũ, đủ sáng rồi chụp lại.`
       : match.status === "noface" || match.status === "error" ? match.message : null;
@@ -429,6 +434,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
             <MCard className="px-4">
               <Row icon={match.status === "pending" ? <Loader2 size={18} className="animate-spin text-[var(--color-text-lighter)]" /> : <ScanFace size={18} className={matchOk ? "text-[var(--color-success)]" : "text-[var(--color-warning)]"} />} label={testMode ? 'Giống ảnh mẫu thử' : 'Giống ảnh hồ sơ'} value={matchText} ok={matchOk} />
               <Row icon={<ScanFace size={18} className={faceFramed ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"} />} label="Trọn khuôn mặt" value={faceFramed ? "Đạt" : "Chưa đạt"} ok={faceFramed} />
+              <Row icon={<ScanFace size={18} className={match.status === "done" && match.unobstructed ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"} />} label="Mặt không bị che" value={match.status === "done" && match.unobstructed ? "Đạt" : "Chưa đạt"} ok={match.status === "done" && match.unobstructed} />
               <Row icon={<Camera size={18} className="text-[var(--color-success)]" />} label="Nguồn ảnh" value="Chụp từ camera trong app" ok />
               <Row icon={<LocateFixed size={18} className={locationValid ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"} />} label="Vị trí GPS" value={locationMessage} ok={locationValid} />
               <Row icon={<Smartphone size={18} className="text-[var(--color-accent)]" />} label="Điện thoại" value={deviceLabel} />

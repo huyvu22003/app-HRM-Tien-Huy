@@ -36,8 +36,8 @@ export function checkinFlag(photoKey: string | null, score: number | null | unde
 }
 
 /** Lỗi nếu ảnh chưa đủ điều kiện ghi nhận (thiếu điểm hoặc không khớp ảnh hồ sơ). */
-export function requireFaceCapture(score: number | null, fullyVisible: boolean | undefined): string | null {
-  return faceCaptureError(score, fullyVisible);
+export function requireFaceCapture(score: number | null, fullyVisible: boolean | undefined, unobstructed: boolean | undefined): string | null {
+  return faceCaptureError(score, fullyVisible, unobstructed);
 }
 
 /** Nhãn ngắn mô tả máy (hiển thị cho HR), cắt gọn, bỏ ký tự lạ. */

@@ -46,6 +46,7 @@ export function validateTestInput(body: Record<string, unknown>): string | null 
   return requireFaceCapture(
     score === 'invalid' ? null : score,
     body.faceFullyVisible === true,
+    body.faceUnobstructed === true ? true : body.faceUnobstructed === false ? false : undefined,
   );
 }
 

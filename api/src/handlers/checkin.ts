@@ -91,6 +91,7 @@ interface CheckinBody {
   faceLive?: number | null;
   /** Máy đã xác nhận đúng một khuôn mặt nằm trọn trong khung và nhìn thẳng. */
   faceFullyVisible?: boolean;
+  faceUnobstructed?: boolean;
   /** Mã ngẫu nhiên app tạo và lưu trên điện thoại — gắn tài khoản với 1 máy. */
   deviceId?: string;
   deviceLabel?: string;
@@ -143,7 +144,7 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
   const real = parseFaceScore(body.faceReal);
   const live = parseFaceScore(body.faceLive);
   if (score === "invalid" || real === "invalid" || live === "invalid") return error('Kết quả đối chiếu khuôn mặt không hợp lệ', 400);
-  const captureError = requireFaceCapture(score, body.faceFullyVisible);
+  const captureError = requireFaceCapture(score, body.faceFullyVisible, body.faceUnobstructed);
   if (captureError) return error(captureError, 403);
   const photo = decodeTestPhoto(body.photo, 5 * 1024 * 1024);
   if (!photo) return error('Cần ảnh selfie JPEG/PNG hợp lệ, tối đa 5 MB', 400);

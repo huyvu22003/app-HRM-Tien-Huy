@@ -25,11 +25,13 @@ describe("photo check-in validation", () => {
   });
 
   it("requires a profile-photo match before a check-in is recorded", () => {
-    expect(requireFaceCapture(null, true)).toMatch(/chưa đối chiếu/);
-    expect(requireFaceCapture(0.4999, true)).toMatch(/không khớp/);
-    expect(requireFaceCapture(0.5, true)).toBeNull();
-    expect(requireFaceCapture(0.9, false)).toMatch(/trọn khuôn mặt/);
-    expect(requireFaceCapture(0.54, true)).toBeNull();
+    expect(requireFaceCapture(null, true, true)).toMatch(/chưa đối chiếu/);
+    expect(requireFaceCapture(0.4999, true, true)).toMatch(/không khớp/);
+    expect(requireFaceCapture(0.5, true, true)).toBeNull();
+    expect(requireFaceCapture(0.9, false, true)).toMatch(/trọn khuôn mặt/);
+    expect(requireFaceCapture(0.54, true, true)).toBeNull();
+    expect(requireFaceCapture(0.99, true, false)).toMatch(/khẩu trang/);
+    expect(requireFaceCapture(0.99, true, undefined)).toMatch(/tải lại trang/);
   });
 
   it("accepts only app-generated device ids", () => {

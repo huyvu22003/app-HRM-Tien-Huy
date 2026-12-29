@@ -5,7 +5,7 @@ import { decodeTestPhoto, deleteItSelfieTests, isItSelfieTester, listItSelfieTes
 
 const tester = { id: 77, phone: '0937454099', role: 'super', active: 1, photo_url: null };
 const image = `data:image/jpeg;base64,${btoa(String.fromCharCode(255,216,255,224,0,16,74,70,73,70))}`;
-const valid = { type: 'in', time: '99:99', lat: 10.7, lng: 106.6, accuracy: 5, photo: image, faceSimilarity: 0.8, faceReal: 0.9, faceLive: 0.9, faceFullyVisible: true };
+const valid = { type: 'in', time: '99:99', lat: 10.7, lng: 106.6, accuracy: 5, photo: image, faceSimilarity: 0.8, faceReal: 0.9, faceLive: 0.9, faceFullyVisible: true, faceUnobstructed: true };
 const request = (body: unknown) => new Request('https://test/api/attendance/checkin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 function fixture(user: typeof tester | null = tester, hasReference = true) {
@@ -77,6 +77,8 @@ describe('isolated IT selfie mode', () => {
     expect(validateTestInput({ ...valid, faceSimilarity: 0.5, faceReal: 0.2, faceLive: 0.2 })).toBeNull();
     expect(validateTestInput({ ...valid, faceSimilarity: 0.4999 })).toMatch(/không khớp/);
     expect(validateTestInput({ ...valid, faceSimilarity: 0.54, faceReal: undefined, faceLive: undefined })).toBeNull();
+    expect(validateTestInput({ ...valid, faceSimilarity: .99, faceUnobstructed: false })).toMatch(/khẩu trang/);
+    expect(validateTestInput({ ...valid, faceUnobstructed: undefined })).toMatch(/tải lại trang/);
     expect(decodeTestPhoto(image)).not.toBeNull();
     expect(decodeTestPhoto('data:image/jpeg;base64,YWJjZA==')).toBeNull();
     expect(decodeTestPhoto('data:text/html;base64,YWJjZA==')).toBeNull();

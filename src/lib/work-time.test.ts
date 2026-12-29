@@ -40,8 +40,10 @@ describe("shared face thresholds", () => {
     expect(faceMatchError(undefined)).toMatch(/chưa đối chiếu/);
     expect(faceMatchError(0.4999)).toMatch(/không khớp/);
     expect(faceMatchError(0.5)).toBeNull();
-    expect(faceCaptureError(0.8, false)).toMatch(/trọn khuôn mặt/);
-    expect(faceCaptureError(0.5, true)).toBeNull();
-    expect(faceCaptureError(0.54, true)).toBeNull();
+    expect(faceCaptureError(0.8, false, true)).toMatch(/trọn khuôn mặt/);
+    expect(faceCaptureError(0.5, true, true)).toBeNull();
+    expect(faceCaptureError(0.54, true, true)).toBeNull();
+    expect(faceCaptureError(0.99, true, false)).toMatch(/khẩu trang/);
+    expect(faceCaptureError(0.99, true, undefined)).toMatch(/tải lại trang/);
   });
 });

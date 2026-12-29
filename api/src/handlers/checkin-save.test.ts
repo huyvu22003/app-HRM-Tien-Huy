@@ -4,7 +4,7 @@ import { saveCheckin } from './checkin';
 
 const photo = `data:image/jpeg;base64,${btoa(String.fromCharCode(255,216,255,224,0,16,74,70,73,70))}`;
 const DEVICE = '0f8c2a7e-6d1b-4c33-9a10-5b7e2d9f1c44';
-const valid = { type: 'in', time: '99:99', lat: 10.7, lng: 106.6, accuracy: 5, photo, faceSimilarity: .8, faceReal: .9, faceLive: .9, faceFullyVisible: true, deviceId: DEVICE, deviceLabel: 'iPhone · Safari' };
+const valid = { type: 'in', time: '99:99', lat: 10.7, lng: 106.6, accuracy: 5, photo, faceSimilarity: .8, faceReal: .9, faceLive: .9, faceFullyVisible: true, faceUnobstructed: true, deviceId: DEVICE, deviceLabel: 'iPhone · Safari' };
 const request = (body: unknown) => new Request('https://test/api/attendance/checkin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 function fixture() {
   let row: Record<string, unknown> | null = null;
@@ -188,4 +188,25 @@ describe('official selfie check-in persistence', () => {
     expect((await saveCheckin(request({ ...valid, deviceId: undefined }), f.env, 1)).status).toBe(400);
     expect(f.put).not.toHaveBeenCalled();
   });
+  it.each([0.5, 0.54, 0.99])('rejects a covered face regardless of matching score (%s)', async (score) => {
+    const f = fixture();
+    const response = await saveCheckin(request({ ...valid, faceSimilarity: score, faceUnobstructed: false }), f.env, 1);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: expect.stringMatching(/khẩu trang/) });
+    expect(f.put).not.toHaveBeenCalled();
+  });
+  it('requires a new successful mask check from old cached applications', async () => {
+    const f = fixture();
+    const response = await saveCheckin(request({ ...valid, faceUnobstructed: undefined }), f.env, 1);
+    expect(response.status).toBe(403);
+    expect(f.put).not.toHaveBeenCalled();
+  });
+  it('also blocks masked checkout before any photo or attendance write', async () => {
+    const f = fixture();
+    expect((await saveCheckin(request(valid), f.env, 1)).status).toBe(201);
+    const response = await saveCheckin(request({ ...valid, type: 'out', faceUnobstructed: false }), f.env, 1);
+    expect(response.status).toBe(403);
+    expect(f.put).toHaveBeenCalledTimes(1);
+  });
+
 });

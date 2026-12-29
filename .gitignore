@@ -48,3 +48,7 @@ next-env.d.ts
 
 # Opt-in: commit env sản phẩm (chỉ chứa URL công khai)
 !.env.production
+
+# Runtime copied from the pinned npm package by prebuild
+/public/mask-models/ort-wasm-simd-threaded.mjs
+/public/mask-models/ort-wasm-simd-threaded.wasm
