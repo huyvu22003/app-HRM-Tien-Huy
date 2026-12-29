@@ -4,7 +4,8 @@ const mock = vi.hoisted(() => ({ engine: {
   load: vi.fn(), detect: vi.fn(), match: { similarity: vi.fn() },
 } }));
 vi.mock('@/vendor/human.esm.js', () => ({ default: vi.fn(function () { return mock.engine; }) }));
-const result = { face: [{ embedding: [1, 2], faceScore: .99, box: [160, 90, 320, 360], boxRaw: [.25, .125, .5, .5], real: .9, live: .9 }], gesture: [] };
+const mesh = (x: number, y: number, w: number, h: number) => Array.from({ length: 468 }, (_, i) => [x + (i % 2) * w, y + (Math.floor(i / 2) % 2) * h, 0]);
+const result = { face: [{ embedding: [1, 2], faceScore: .99, meshRaw: mesh(.25, .125, .5, .5), rotation: { angle: { pitch: 0, yaw: 0, roll: 0 } }, box: [160, 90, 320, 360], boxRaw: [.25, .125, .5, .5], real: .9, live: .9 }], gesture: [] };
 beforeEach(() => {
   vi.resetModules();
   mock.engine.config = { cacheSensitivity: .01, face: { detector: { skipFrames: 99, skipTime: 2500 } } };
@@ -65,7 +66,40 @@ describe('fresh snapshot inference', () => {
     const { isFaceFullyVisible } = await import('./face-verification');
     const base = result.face[0] as never;
     expect(isFaceFullyVisible(base, 640, 720)).toBe(true);
-    expect(isFaceFullyVisible({ ...result.face[0], boxRaw: [.25, .7, .5, .4] } as never, 640, 720)).toBe(false);
-    expect(isFaceFullyVisible({ ...result.face[0], boxRaw: [.45, .4, .1, .15] } as never, 640, 720)).toBe(false);
+    expect(isFaceFullyVisible({ ...result.face[0], meshRaw: mesh(.25, .7, .5, .4) } as never, 640, 720)).toBe(false);
+    expect(isFaceFullyVisible({ ...result.face[0], meshRaw: mesh(.45, .4, .1, .15) } as never, 640, 720)).toBe(false);
   });
+  it('uses actual face landmarks rather than the expanded inference crop (reported portrait regression)', async () => {
+    const { isFaceFullyVisible, faceFramingIssue } = await import('./face-verification');
+    const face = { ...result.face[0], boxRaw: [.0167, .255, .9154, .5133],
+      meshRaw: mesh(.2657, .3562, .4174, .3108),
+      rotation: { angle: { pitch: .0574, yaw: .0053, roll: -.0497 } } } as never;
+    expect(isFaceFullyVisible(face, 508, 904)).toBe(true);
+    expect(faceFramingIssue(face)).toBeNull();
+  });
+  it('checks real outline edges even when the padded box is inside the frame', async () => {
+    const { faceFramingIssue } = await import('./face-verification');
+    for (const bounds of [[.01, .3, .5, .4], [.3, .01, .4, .5], [.5, .3, .49, .4], [.3, .5, .4, .49]]) {
+      expect(faceFramingIssue({ ...result.face[0], meshRaw: mesh(...bounds as [number, number, number, number]) } as never)).toBe('edge');
+    }
+  });
+  it('distinguishes a small face, a close face, poor clarity and missing landmarks', async () => {
+    const { faceFramingIssue } = await import('./face-verification');
+    expect(faceFramingIssue({ ...result.face[0], meshRaw: mesh(.45, .4, .1, .15) } as never)).toBe('too-small');
+    expect(faceFramingIssue({ ...result.face[0], meshRaw: mesh(.05, .05, .9, .9) } as never)).toBe('too-close');
+    expect(faceFramingIssue({ ...result.face[0], faceScore: .6 } as never)).toBe('unclear');
+    expect(faceFramingIssue({ ...result.face[0], meshRaw: [] } as never)).toBe('unclear');
+    expect(faceFramingIssue({ ...result.face[0], meshRaw: mesh(NaN, .3, .4, .4) } as never)).toBe('unclear');
+  });
+  it('checks pose in radians and rejects invalid/missing pose', async () => {
+    const { faceFramingIssue } = await import('./face-verification');
+    for (const axis of ['pitch', 'yaw', 'roll']) {
+      for (const value of [21 * Math.PI / 180, -21 * Math.PI / 180, NaN]) {
+        const face = { ...result.face[0], rotation: { angle: { pitch: 0, yaw: 0, roll: 0, [axis]: value } } } as never;
+        expect(faceFramingIssue(face)).toBe('pose');
+      }
+    }
+    expect(faceFramingIssue({ ...result.face[0], rotation: undefined } as never)).toBe('pose');
+  });
+
 });

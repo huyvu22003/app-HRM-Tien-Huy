@@ -40,7 +40,7 @@ type Step = "capture" | "confirm" | "done";
  */
 type Match =
   | { status: "pending" }
-  | { status: "done"; similarity: number; real: number; live: number; fullyVisible: boolean }
+  | { status: "done"; similarity: number; real: number; live: number; fullyVisible: boolean; framingMessage: string | null }
   | { status: "noface" | "error"; message: string };
 type Engine = { status: "loading" } | { status: "ready"; reference: number[] } | { status: "error"; message: string };
 
@@ -142,7 +142,7 @@ async function prepareProfile(referencePhotoUrl: string): Promise<number[]> {
 
 /** Đối chiếu ảnh vừa chụp (chưa đóng dấu) với đặc trưng ảnh hồ sơ. */
 async function matchSnapshot(canvas: HTMLCanvasElement, reference: number[]): Promise<Match> {
-  const { analyzeLiveFace } = await import("@/lib/face-verification");
+  const { analyzeLiveFace, FACE_FRAMING_MESSAGES } = await import("@/lib/face-verification");
   const result = await analyzeLiveFace(canvas, reference, true);
   const sane = (n: number) => Number.isFinite(n) && n >= 0 && n <= 1;
   if (!result.face || !sane(result.similarity)) {
@@ -154,6 +154,7 @@ async function matchSnapshot(canvas: HTMLCanvasElement, reference: number[]): Pr
     real: sane(result.real) ? result.real : 0,
     live: sane(result.live) ? result.live : 0,
     fullyVisible: result.fullyVisible,
+    framingMessage: result.framingIssue ? FACE_FRAMING_MESSAGES[result.framingIssue] : null,
   };
 }
 
@@ -374,7 +375,8 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
 
   const faceFramed = match.status === "done" && match.fullyVisible;
   const liveCapture = match.status === "done" && match.real >= FACE_REAL_THRESHOLD && match.live >= FACE_LIVE_THRESHOLD;
-  const matched = match.status === "done" && match.similarity >= MATCH_THRESHOLD && faceFramed && liveCapture;
+  const identityMatched = match.status === "done" && match.similarity >= MATCH_THRESHOLD;
+  const matched = identityMatched && faceFramed && liveCapture;
   // Cùng quy tắc với bảng công: trễ dưới 15 phút chưa trừ công, từ 15 phút trừ theo nấc 30 phút.
   const lateBy = stamp && (savedMode ?? mode) === "in" ? lateMinutes(stamp.time, activeShift) : 0;
   const latePenalty = stamp && (savedMode ?? mode) === "in" ? latePenaltyMinutes(stamp.time, activeShift) : 0;
@@ -408,13 +410,13 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
 
   if (step === "confirm") {
     const matchText = match.status === "pending" ? "Đang đối chiếu…"
-      : match.status === "done" ? `${Math.round(match.similarity * 100)}%${matched ? "" : " · chưa khớp"}`
+      : match.status === "done" ? `${Math.round(match.similarity * 100)}%${identityMatched ? " · đạt" : " · chưa khớp"}`
       : "Chưa đối chiếu được";
-    const matchOk = matched;
+    const matchOk = identityMatched;
     const matchProblem = match.status === "done" && !faceFramed
-      ? "Chưa thấy trọn khuôn mặt. Đưa máy xa hơn, để toàn bộ khuôn mặt trong khung và nhìn thẳng camera."
+      ? match.framingMessage || "Máy chưa xác định rõ toàn bộ khuôn mặt. Giữ máy ngang tầm mắt, đủ sáng rồi chụp lại."
       : match.status === "done" && !liveCapture
-        ? "Ảnh chưa đạt kiểm tra chụp trực tiếp. Không dùng ảnh in, ảnh trên màn hình hoặc ảnh chụp lại."
+        ? "Máy chưa xác nhận được ảnh chụp trực tiếp. Giữ máy ổn định ngang tầm mắt, tránh ngược sáng rồi chụp lại bằng camera. Không dùng ảnh in hoặc màn hình."
         : match.status === "done" && match.similarity < MATCH_THRESHOLD
           ? `Khuôn mặt chưa khớp ảnh hồ sơ nhân viên (cần ≥ ${Math.round(MATCH_THRESHOLD * 100)}%). Nhìn thẳng camera, bỏ khẩu trang/mũ, đủ sáng rồi chụp lại.`
       : match.status === "noface" || match.status === "error" ? match.message : null;
@@ -437,7 +439,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
             {matchProblem && (
               <div className="flex items-start gap-2 rounded-[10px] bg-[var(--color-danger-bg)] px-3 py-2 text-[12px] text-[var(--color-text-secondary)]">
                 <AlertTriangle size={15} className="mt-0.5 flex-none text-[var(--color-danger)]" />
-                <span>{matchProblem} Chưa khớp thì không ghi nhận được.</span>
+                <span>{matchProblem} Chỉ ghi nhận khi cả ba kiểm tra khuôn mặt đều đạt.</span>
               </div>
             )}
             {saveErr && <div className="rounded-[10px] bg-[var(--color-danger-bg)] px-3 py-2 text-[12px] text-[var(--color-danger)]">{saveErr}</div>}

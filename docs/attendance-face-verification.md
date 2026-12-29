@@ -1,3 +1,15 @@
+## Sửa lỗi kiểm tra khung mặt — 29/12/2026
+
+- `boxRaw` của Human là khung vuông đã mở rộng để chạy mô hình, không phải biên mặt thật.
+  Kiểm tra trọn mặt dùng 468 điểm `meshRaw`, vẫn giữ giới hạn mép, kích thước và độ rõ.
+- Góc mặt của Human tính theo radian; giới hạn nhìn chính diện là 20° (đổi sang radian).
+- Thông báo phân biệt sát mép / quá xa / quá gần / thiếu sáng / góc mặt.
+- Kết quả giống ảnh hồ sơ hiển thị độc lập với điều kiện trọn mặt và chống ảnh chụp lại.
+  Nút ghi nhận vẫn cần cả ba điều kiện đạt; không hạ ngưỡng 70%, real/live 60%.
+- Tái hiện trên ảnh màn hình đã gửi xác nhận được lỗi khung mặt. Không dùng ảnh màn hình
+  để kết luận đúng người hoặc ảnh chụp trực tiếp. Cần ảnh hồ sơ và lượt chụp camera thực tế
+  để xác minh điểm giống thấp hoặc việc bị từ chối do chống ảnh chụp lại.
+
 # Chấm công selfie — chụp 1 ảnh, bắt buộc khớp ảnh hồ sơ, trong hàng rào GPS (cập nhật 19/12/2026)
 
 Thay cho bản "chụp, lưu, đối chiếu sau" (16/12/2026). Bản đó luôn ghi nhận kể cả khi máy
@@ -9,7 +21,7 @@ chặn chụp hộ.
 
 | Nội dung | File | Dùng bởi |
 |---|---|---|
-| Ngưỡng khớp 0,55 · ngưỡng "ảnh thật" 0,6 · thông báo lỗi khớp mặt | `src/lib/checkin-rules.ts` | màn chấm công, máy chủ chấm thật, chấm thử IT |
+| Ngưỡng khớp 0,70 · ngưỡng "ảnh thật" 0,6 · thông báo lỗi khớp mặt | `src/lib/checkin-rules.ts` | màn chấm công, máy chủ chấm thật, chấm thử IT |
 | Giờ làm theo ca (mặc định Hành chính 7:30–16:30, nghỉ trưa 12:00–13:00; ca HR tạo, kể cả ca đêm), trễ/sớm < 15 phút không trừ, từ 15 phút trừ nấc 30 | `src/lib/work-time.ts` + `docs/work-shifts.md` | tính công, dashboard, nhật ký, màn chấm công, lịch nhắc |
 
 Màn chấm công hiện giờ vào theo cùng quy tắc với bảng công: "Đúng giờ", "Trễ N phút · chưa trừ
@@ -25,7 +37,7 @@ công" (dưới 15 phút) hoặc "Trễ N phút · trừ M phút công". Chấm 
    bật khi bộ nhận diện đã sẵn sàng; lỗi tải có nút "Thử lại".
 4. Camera trước mở ngay trong app (không chọn ảnh từ thư viện). Chụp 1 ảnh → máy so với ảnh
    hồ sơ trên ảnh gốc (chưa đóng dấu), tối đa 30 giây.
-5. **Chỉ ghi nhận khi khớp** (điểm giống ≥ 0,55 — ngưỡng cũ, không hạ). Không thấy mặt,
+5. **Chỉ ghi nhận khi khớp** (điểm giống ≥ 0,70 — ngưỡng cũ, không hạ). Không thấy mặt,
    không khớp hoặc lỗi → hiện lý do, nút "Ghi nhận" bị khoá, phải chụp lại.
 6. Ảnh JPEG 0,82 (cạnh dài ≤ 1.280 px) được đóng dấu nơi làm việc + tọa độ + giờ thiết bị.
 
@@ -49,7 +61,7 @@ công" (dưới 15 phút) hoặc "Trễ N phút · trừ M phút công". Chấm 
 
 - Nhân viên lấy từ phiên đăng nhập; giờ/ngày theo máy chủ (Asia/Ho_Chi_Minh).
 - Thứ tự kiểm tra (đều **trước khi lưu ảnh**): GPS + hàng rào → mã thiết bị → điểm khuôn mặt hợp lệ →
-  **điểm giống bắt buộc ≥ 0,55** (thiếu hoặc thấp → 403) → ảnh JPEG/PNG ≤ 5 MB → máy đã gắn.
+  **điểm giống bắt buộc ≥ 0,70** (thiếu hoặc thấp → 403) → ảnh JPEG/PNG ≤ 5 MB → máy đã gắn.
 - Lưu: ảnh vào `face_similarity`, `face_real`, `face_live`; ảnh ra `face_similarity_out`,
   `face_real_out`, `face_live_out` (migration `039_checkin_out_antispoof`).
 - Cờ (tính khi đọc): `match`; `suspect` (khớp nhưng điểm "ảnh thật" < 0,6 — nghi chụp lại ảnh/

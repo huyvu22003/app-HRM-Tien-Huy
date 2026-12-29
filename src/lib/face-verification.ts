@@ -9,6 +9,7 @@ const config: Partial<Config> = {
   face: {
     enabled: true,
     detector: { rotation: true, return: false, maxDetected: 2 },
+    mesh: { enabled: true },
     description: { enabled: true },
     iris: { enabled: false },
     emotion: { enabled: false },
@@ -98,35 +99,54 @@ export interface LiveFaceResult {
   real: number;
   live: number;
   fullyVisible: boolean;
+  framingIssue: FaceFramingIssue | null;
 }
 
-/** Khuôn mặt phải đủ lớn, không chạm mép ảnh và gần chính diện. */
-export function isFaceFullyVisible(face: FaceResult, width: number, height: number): boolean {
-  const raw = face.boxRaw?.length === 4
-    ? face.boxRaw
-    : width > 0 && height > 0
-      ? [face.box[0] / width, face.box[1] / height, face.box[2] / width, face.box[3] / height]
-      : null;
-  if (!raw) return false;
-  const [x, y, w, h] = raw;
-  if (![x, y, w, h].every(Number.isFinite)) return false;
-  const insideFrame = x >= 0.03 && y >= 0.03 && x + w <= 0.97 && y + h <= 0.97;
-  const usefulSize = w >= 0.18 && h >= 0.22 && w <= 0.78 && h <= 0.88;
-  const clearFace = Number.isFinite(face.faceScore) && face.faceScore >= 0.85;
+export type FaceFramingIssue = "unclear" | "edge" | "too-small" | "too-close" | "pose";
+
+export const FACE_FRAMING_MESSAGES: Record<FaceFramingIssue, string> = {
+  unclear: "Máy chưa xác định rõ đường nét khuôn mặt. Chọn chỗ đủ sáng, tránh đèn chiếu phía sau và giữ máy ổn định.",
+  edge: "Khuôn mặt đang sát mép ảnh. Đưa mặt vào giữa khung để thấy đủ trán, hai bên mặt và cằm.",
+  "too-small": "Khuôn mặt còn nhỏ trong ảnh. Đưa máy gần hơn, giữ toàn bộ khuôn mặt trong khung.",
+  "too-close": "Khuôn mặt quá gần camera. Đưa máy xa hơn một chút, giữ toàn bộ khuôn mặt trong khung.",
+  pose: "Nhìn thẳng camera và giữ máy ngang tầm mắt, không nghiêng hoặc cúi mặt.",
+};
+
+/** Human's boxRaw is an expanded square inference crop, NOT the visible face outline.
+ * Use the 468 face mesh landmarks; iris points are not needed for framing. */
+export function faceFramingIssue(face: FaceResult): FaceFramingIssue | null {
+  const points = face.meshRaw?.slice(0, 468);
+  if (!points || points.length !== 468 || points.some(p => !Number.isFinite(p[0]) || !Number.isFinite(p[1]))) return "unclear";
+  const xs = points.map(p => p[0]);
+  const ys = points.map(p => p[1]);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  const right = Math.max(...xs), bottom = Math.max(...ys);
+  const w = right - x, h = bottom - y;
+  if (x < 0.03 || y < 0.03 || right > 0.97 || bottom > 0.97) return "edge";
+  if (w < 0.18 || h < 0.22) return "too-small";
+  if (w > 0.78 || h > 0.88) return "too-close";
+  if (!Number.isFinite(face.faceScore) || face.faceScore < 0.85) return "unclear";
   const angle = face.rotation?.angle;
-  const frontal = !angle || (Math.abs(angle.roll) <= 20 && Math.abs(angle.yaw) <= 20 && Math.abs(angle.pitch) <= 20);
-  return insideFrame && usefulSize && clearFace && frontal;
+  // Human reports Euler angles in radians, not degrees.
+  const maxAngle = 20 * Math.PI / 180;
+  if (!angle || [angle.roll, angle.yaw, angle.pitch].some(a => !Number.isFinite(a) || Math.abs(a) > maxAngle)) return "pose";
+  return null;
+}
+
+export function isFaceFullyVisible(face: FaceResult, _width: number, _height: number): boolean {
+  return faceFramingIssue(face) === null;
 }
 
 export async function analyzeLiveFace(video: HTMLVideoElement | HTMLCanvasElement, reference: number[], fresh = false): Promise<LiveFaceResult> {
   const human = await getEngine();
   const result = await detect(human, video, fresh);
   if (result.face.length !== 1 || !result.face[0].embedding?.length) {
-    return { face: null, gestures: [], similarity: 0, real: 0, live: 0, fullyVisible: false };
+    return { face: null, gestures: [], similarity: 0, real: 0, live: 0, fullyVisible: false, framingIssue: "unclear" };
   }
   const face = result.face[0];
   const embedding = face.embedding;
-  if (!embedding) return { face: null, gestures: [], similarity: 0, real: 0, live: 0, fullyVisible: false };
+  if (!embedding) return { face: null, gestures: [], similarity: 0, real: 0, live: 0, fullyVisible: false, framingIssue: "unclear" };
+  const framingIssue = faceFramingIssue(face);
   const gestures = result.gesture.map((item) => item.gesture);
   const similarity = human.match.similarity(embedding, reference, {
     order: 2,
@@ -140,10 +160,7 @@ export async function analyzeLiveFace(video: HTMLVideoElement | HTMLCanvasElemen
     similarity,
     real: face.real ?? 0,
     live: face.live ?? 0,
-    fullyVisible: isFaceFullyVisible(
-      face,
-      "videoWidth" in video ? video.videoWidth : video.width,
-      "videoHeight" in video ? video.videoHeight : video.height,
-    ),
+    fullyVisible: framingIssue === null,
+    framingIssue,
   };
 }
