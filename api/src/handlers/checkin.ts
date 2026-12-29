@@ -143,7 +143,7 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
   const real = parseFaceScore(body.faceReal);
   const live = parseFaceScore(body.faceLive);
   if (score === "invalid" || real === "invalid" || live === "invalid") return error('Kết quả đối chiếu khuôn mặt không hợp lệ', 400);
-  const captureError = requireFaceCapture(score, real, live, body.faceFullyVisible);
+  const captureError = requireFaceCapture(score, body.faceFullyVisible);
   if (captureError) return error(captureError, 403);
   const photo = decodeTestPhoto(body.photo, 5 * 1024 * 1024);
   if (!photo) return error('Cần ảnh selfie JPEG/PNG hợp lệ, tối đa 5 MB', 400);
@@ -189,7 +189,7 @@ export async function saveCheckin(request: Request, env: Env, userId: number): P
     // Lượt chấm đã lưu thành công; màn hình bảng công sẽ tự đồng bộ lại khi HR mở kỳ.
     console.error("attendance sync after check-in failed", syncError);
   }
-  return json({ success: true, data: row, flag: checkinFlag(photoKey, score, real) }, 201);
+  return json({ success: true, data: row, flag: checkinFlag(photoKey, score, real, live) }, 201);
 }
 
 /** GET /api/checkins?date=YYYY-MM-DD — nhật ký chấm công selfie trong ngày (quản lý). */
@@ -210,11 +210,11 @@ export async function listCheckins(request: Request, env: Env, userId = 0, role 
      ORDER BY e.code`,
   )
     .bind(...(role === "lead" ? [date, actor!.departmentId] : [date]))
-    .all<Record<string, unknown> & { photo_key: string | null; photo_out_key: string | null; face_similarity: number | null; face_similarity_out: number | null; face_real: number | null; face_real_out: number | null }>();
+    .all<Record<string, unknown> & { photo_key: string | null; photo_out_key: string | null; face_similarity: number | null; face_similarity_out: number | null; face_real: number | null; face_real_out: number | null; face_live: number | null; face_live_out: number | null }>();
   const data = results.map((r) => ({
     ...r,
-    flag_in: checkinFlag(r.photo_key, r.face_similarity, r.face_real),
-    flag_out: checkinFlag(r.photo_out_key, r.face_similarity_out, r.face_real_out),
+    flag_in: checkinFlag(r.photo_key, r.face_similarity, r.face_real, r.face_live),
+    flag_out: checkinFlag(r.photo_out_key, r.face_similarity_out, r.face_real_out, r.face_live_out),
   }));
   return json({ data, date });
 }

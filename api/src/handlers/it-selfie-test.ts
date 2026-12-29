@@ -41,14 +41,10 @@ export function validateTestInput(body: Record<string, unknown>): string | null 
   if (body.type !== 'in' && body.type !== 'out') return 'Chọn chấm thử vào hoặc ra.';
   if (typeof body.lat !== 'number' || !Number.isFinite(body.lat) || Math.abs(body.lat) > 90 || typeof body.lng !== 'number' || !Number.isFinite(body.lng) || Math.abs(body.lng) > 180) return 'Cần vị trí GPS hợp lệ để chấm thử.';
   if (['faceSimilarity', 'faceReal', 'faceLive'].some(k => parseFaceScore(body[k]) === 'invalid')) return 'Kết quả kiểm tra khuôn mặt không hợp lệ.';
-  // Chấm thử dùng ĐÚNG quy tắc chấm thật: trọn mặt, ảnh trực tiếp và khớp ảnh mẫu.
+  // Chấm thử dùng đúng hai điều kiện khuôn mặt của chấm thật: trọn mặt và khớp ảnh mẫu.
   const score = parseFaceScore(body.faceSimilarity);
-  const real = parseFaceScore(body.faceReal);
-  const live = parseFaceScore(body.faceLive);
   return requireFaceCapture(
     score === 'invalid' ? null : score,
-    real === 'invalid' ? null : real,
-    live === 'invalid' ? null : live,
     body.faceFullyVisible === true,
   );
 }

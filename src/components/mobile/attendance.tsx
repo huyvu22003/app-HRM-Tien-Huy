@@ -8,8 +8,8 @@
  * Chấm công "chụp – lưu – đối chiếu sau":
  * 1. Bắt buộc bật GPS; camera mở NGAY TRONG APP (không chọn ảnh từ thư viện).
  * 2. Bấm chụp → xem lại → ghi nhận. Giờ chấm công lấy theo máy chủ.
- * 3. Sau khi chụp, máy bắt buộc kiểm tra trọn mặt, ảnh chụp trực tiếp và đối
- *    chiếu với ảnh hồ sơ. Chỉ khi đạt đủ điều kiện mới được ghi nhận.
+ * 3. Sau khi chụp, bắt buộc trọn mặt và khớp ảnh hồ sơ từ 50%. Điểm ảnh thật/
+ *    khuôn mặt sống chỉ để Nhân sự xem lại, không chặn riêng.
  * 4. Mỗi tài khoản chỉ chấm công trên 1 điện thoại (mã thiết bị, HR gỡ khi đổi máy).
  */
 
@@ -21,7 +21,7 @@ import { useQuery } from "@/lib/hooks";
 import { fetchTodayCheckin, saveCheckin, type ApiCheckin, type ApiShiftTimes, type CheckinFlag, type CheckinLocationPolicy } from "@/lib/api";
 import { describeDevice, getDeviceId } from "@/lib/device-id";
 import { OFFICE_SHIFT, lateMinutes, latePenaltyMinutes, shiftLabel } from "@/lib/work-time";
-import { FACE_LIVE_THRESHOLD, FACE_MATCH_THRESHOLD as MATCH_THRESHOLD, FACE_REAL_THRESHOLD } from "@/lib/checkin-rules";
+import { FACE_LIVE_THRESHOLD, FACE_MATCH_THRESHOLD as MATCH_THRESHOLD, FACE_REAL_THRESHOLD, faceCaptureError } from "@/lib/checkin-rules";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { type Go, todayLabel } from "./nav";
 import { ItSelfieTest } from './it-selfie-test';
@@ -374,9 +374,9 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
   }
 
   const faceFramed = match.status === "done" && match.fullyVisible;
-  const liveCapture = match.status === "done" && match.real >= FACE_REAL_THRESHOLD && match.live >= FACE_LIVE_THRESHOLD;
+  const photoReviewNeeded = match.status === "done" && (match.real < FACE_REAL_THRESHOLD || match.live < FACE_LIVE_THRESHOLD);
   const identityMatched = match.status === "done" && match.similarity >= MATCH_THRESHOLD;
-  const matched = identityMatched && faceFramed && liveCapture;
+  const matched = match.status === "done" && faceCaptureError(match.similarity, match.fullyVisible) === null;
   // Cùng quy tắc với bảng công: trễ dưới 15 phút chưa trừ công, từ 15 phút trừ theo nấc 30 phút.
   const lateBy = stamp && (savedMode ?? mode) === "in" ? lateMinutes(stamp.time, activeShift) : 0;
   const latePenalty = stamp && (savedMode ?? mode) === "in" ? latePenaltyMinutes(stamp.time, activeShift) : 0;
@@ -415,9 +415,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
     const matchOk = identityMatched;
     const matchProblem = match.status === "done" && !faceFramed
       ? match.framingMessage || "Máy chưa xác định rõ toàn bộ khuôn mặt. Giữ máy ngang tầm mắt, đủ sáng rồi chụp lại."
-      : match.status === "done" && !liveCapture
-        ? "Máy chưa xác nhận được ảnh chụp trực tiếp. Giữ máy ổn định ngang tầm mắt, tránh ngược sáng rồi chụp lại bằng camera. Không dùng ảnh in hoặc màn hình."
-        : match.status === "done" && match.similarity < MATCH_THRESHOLD
+      : match.status === "done" && match.similarity < MATCH_THRESHOLD
           ? `Khuôn mặt chưa khớp ảnh hồ sơ nhân viên (cần ≥ ${Math.round(MATCH_THRESHOLD * 100)}%). Nhìn thẳng camera, bỏ khẩu trang/mũ, đủ sáng rồi chụp lại.`
       : match.status === "noface" || match.status === "error" ? match.message : null;
     return (
@@ -431,7 +429,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
             <MCard className="px-4">
               <Row icon={match.status === "pending" ? <Loader2 size={18} className="animate-spin text-[var(--color-text-lighter)]" /> : <ScanFace size={18} className={matchOk ? "text-[var(--color-success)]" : "text-[var(--color-warning)]"} />} label={testMode ? 'Giống ảnh mẫu thử' : 'Giống ảnh hồ sơ'} value={matchText} ok={matchOk} />
               <Row icon={<ScanFace size={18} className={faceFramed ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"} />} label="Trọn khuôn mặt" value={faceFramed ? "Đạt" : "Chưa đạt"} ok={faceFramed} />
-              <Row icon={<Camera size={18} className={liveCapture ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"} />} label="Ảnh chụp trực tiếp" value={liveCapture ? "Đạt" : "Chưa đạt"} ok={liveCapture} />
+              <Row icon={<Camera size={18} className="text-[var(--color-success)]" />} label="Nguồn ảnh" value="Chụp từ camera trong app" ok />
               <Row icon={<LocateFixed size={18} className={locationValid ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"} />} label="Vị trí GPS" value={locationMessage} ok={locationValid} />
               <Row icon={<Smartphone size={18} className="text-[var(--color-accent)]" />} label="Điện thoại" value={deviceLabel} />
               <Row icon={<Clock size={18} className="text-[var(--color-accent)]" />} label={testMode ? 'Giờ thử' : mode === "out" ? 'Giờ ra' : 'Giờ vào'} value={testMode || mode === "out" ? stamp?.time || '—' : `${stamp?.time} · ${lateText}`} last />
@@ -439,9 +437,10 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
             {matchProblem && (
               <div className="flex items-start gap-2 rounded-[10px] bg-[var(--color-danger-bg)] px-3 py-2 text-[12px] text-[var(--color-text-secondary)]">
                 <AlertTriangle size={15} className="mt-0.5 flex-none text-[var(--color-danger)]" />
-                <span>{matchProblem} Chỉ ghi nhận khi cả ba kiểm tra khuôn mặt đều đạt.</span>
+                <span>{matchProblem} Chỉ ghi nhận khi trọn mặt và đạt ngưỡng khớp ảnh hồ sơ.</span>
               </div>
             )}
+            {matched && photoReviewNeeded && <div className="rounded-[10px] bg-[var(--color-warning-bg)] px-3 py-2 text-[12px] text-[var(--color-text-secondary)]">Có thể ghi nhận chấm công. Ảnh được đánh dấu để Nhân sự đối chiếu thêm.</div>}
             {saveErr && <div className="rounded-[10px] bg-[var(--color-danger-bg)] px-3 py-2 text-[12px] text-[var(--color-danger)]">{saveErr}</div>}
             <div className="flex gap-2.5">
               <MButton tone="ghost" className="flex-1" onClick={retake} disabled={saving}><RotateCcw size={16} /> Chụp lại</MButton>

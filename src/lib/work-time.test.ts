@@ -32,15 +32,16 @@ describe("shared work-time rules", () => {
 
 describe("shared face thresholds", () => {
   it("keeps the agreed thresholds", () => {
-    expect(FACE_MATCH_THRESHOLD).toBe(0.7);
+    expect(FACE_MATCH_THRESHOLD).toBe(0.5);
     expect(FACE_REAL_THRESHOLD).toBe(0.6);
     expect(FACE_LIVE_THRESHOLD).toBe(0.6);
   });
   it("requires a score at or above the match threshold", () => {
     expect(faceMatchError(undefined)).toMatch(/chưa đối chiếu/);
-    expect(faceMatchError(0.69)).toMatch(/không khớp/);
-    expect(faceMatchError(0.7)).toBeNull();
-    expect(faceCaptureError(0.8, 0.9, 0.9, false)).toMatch(/trọn khuôn mặt/);
-    expect(faceCaptureError(0.8, 0.4, 0.9, true)).toMatch(/chụp trực tiếp/);
+    expect(faceMatchError(0.4999)).toMatch(/không khớp/);
+    expect(faceMatchError(0.5)).toBeNull();
+    expect(faceCaptureError(0.8, false)).toMatch(/trọn khuôn mặt/);
+    expect(faceCaptureError(0.5, true)).toBeNull();
+    expect(faceCaptureError(0.54, true)).toBeNull();
   });
 });

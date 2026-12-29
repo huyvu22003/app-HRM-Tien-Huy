@@ -134,14 +134,35 @@ describe('official selfie check-in persistence', () => {
     expect(res.status).toBe(403);
     expect(f.put).not.toHaveBeenCalled();
   });
-  it('rejects a matching face when anti-spoof or liveness fails', async () => {
+  it.each([0.5, 0.52, 0.54])('records a full face at the new match threshold (%s)', async (score) => {
     const f = fixture();
-    const res = await saveCheckin(request({ ...valid, faceSimilarity: 0.8, faceReal: 0.2, faceLive: 0.9 }), f.env, 1);
+    const res = await saveCheckin(request({ ...valid, faceSimilarity: score }), f.env, 1);
+    expect(res.status).toBe(201);
+    expect(f.put).toHaveBeenCalledTimes(1);
+  });
+  it('rejects below 50 percent before storing a photo', async () => {
+    const f = fixture();
+    const res = await saveCheckin(request({ ...valid, faceSimilarity: 0.4999 }), f.env, 1);
     expect(res.status).toBe(403);
     expect(f.put).not.toHaveBeenCalled();
-    const live = await saveCheckin(request({ ...valid, faceLive: 0.2 }), f.env, 1);
-    expect(live.status).toBe(403);
-    expect(f.put).not.toHaveBeenCalled();
+  });
+  it.each([{ faceReal: 0.2, faceLive: 0.9 }, { faceReal: 0.9, faceLive: 0.2 }])('records and flags advisory scores for HR review (%j)', async (scores) => {
+    const f = fixture();
+    const res = await saveCheckin(request({ ...valid, faceSimilarity: 0.54, ...scores }), f.env, 1);
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ success: true, flag: 'suspect' });
+    expect(f.put).toHaveBeenCalledTimes(1);
+  });
+  it('does not require advisory scores when face matching and framing pass', async () => {
+    const f = fixture();
+    const res = await saveCheckin(request({ ...valid, faceSimilarity: 0.5, faceReal: undefined, faceLive: undefined }), f.env, 1);
+    expect(res.status).toBe(201);
+  });
+  it('applies the same 50 percent rule to checkout', async () => {
+    const f = fixture();
+    expect((await saveCheckin(request({ ...valid, faceSimilarity: 0.5 }), f.env, 1)).status).toBe(201);
+    expect((await saveCheckin(request({ ...valid, type: 'out', faceSimilarity: 0.54, faceReal: 0.2, faceLive: 0.2 }), f.env, 1)).status).toBe(201);
+    expect(f.put).toHaveBeenCalledTimes(2);
   });
   it('rejects a cropped or partial face before storing it', async () => {
     const f = fixture();

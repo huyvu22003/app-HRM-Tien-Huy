@@ -9,10 +9,10 @@ describe("photo check-in validation", () => {
     for (const bad of [NaN, Infinity, -0.1, 1.01, "0.8"]) expect(parseFaceScore(bad)).toBe("invalid");
   });
 
-  it("flags by the strict 0.70 threshold and marks unscored photos for review", () => {
+  it("flags by the agreed 0.50 threshold and marks unscored photos for review", () => {
     expect(checkinFlag("k", 0.8)).toBe("match");
-    expect(checkinFlag("k", 0.7)).toBe("match");
-    expect(checkinFlag("k", 0.69)).toBe("mismatch");
+    expect(checkinFlag("k", 0.5)).toBe("match");
+    expect(checkinFlag("k", 0.4999)).toBe("mismatch");
     expect(checkinFlag("k", null)).toBe("unchecked");
     expect(checkinFlag(null, 0.9)).toBeNull();
   });
@@ -20,16 +20,16 @@ describe("photo check-in validation", () => {
   it("flags a matching face with a low anti-spoof score as suspect", () => {
     expect(checkinFlag("k", 0.8, 0.3)).toBe("suspect");
     expect(checkinFlag("k", 0.8, 0.6)).toBe("match");
+    expect(checkinFlag("k", 0.54, 0.9, 0.2)).toBe("suspect");
     expect(checkinFlag("k", 0.4, 0.3)).toBe("mismatch");
   });
 
   it("requires a profile-photo match before a check-in is recorded", () => {
-    expect(requireFaceCapture(null, 0.9, 0.9, true)).toMatch(/chưa đối chiếu/);
-    expect(requireFaceCapture(0.69, 0.9, 0.9, true)).toMatch(/không khớp/);
-    expect(requireFaceCapture(0.7, 0.9, 0.9, true)).toBeNull();
-    expect(requireFaceCapture(0.9, 0.9, 0.9, false)).toMatch(/trọn khuôn mặt/);
-    expect(requireFaceCapture(0.9, 0.5, 0.9, true)).toMatch(/chụp trực tiếp/);
-    expect(requireFaceCapture(0.9, 0.9, 0.5, true)).toMatch(/chụp trực tiếp/);
+    expect(requireFaceCapture(null, true)).toMatch(/chưa đối chiếu/);
+    expect(requireFaceCapture(0.4999, true)).toMatch(/không khớp/);
+    expect(requireFaceCapture(0.5, true)).toBeNull();
+    expect(requireFaceCapture(0.9, false)).toMatch(/trọn khuôn mặt/);
+    expect(requireFaceCapture(0.54, true)).toBeNull();
   });
 
   it("accepts only app-generated device ids", () => {

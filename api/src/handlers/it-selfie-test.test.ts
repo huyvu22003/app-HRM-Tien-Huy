@@ -74,7 +74,9 @@ describe('isolated IT selfie mode', () => {
     expect(validateTestInput({ ...valid, faceSimilarity: undefined, faceReal: undefined, faceLive: undefined })).toMatch(/chưa đối chiếu/);
     expect(validateTestInput({ ...valid, faceSimilarity: 0.4 })).toMatch(/không khớp/);
     expect(validateTestInput({ ...valid, faceFullyVisible: false })).toMatch(/trọn khuôn mặt/);
-    expect(validateTestInput({ ...valid, faceReal: 0.2 })).toMatch(/chụp trực tiếp/);
+    expect(validateTestInput({ ...valid, faceSimilarity: 0.5, faceReal: 0.2, faceLive: 0.2 })).toBeNull();
+    expect(validateTestInput({ ...valid, faceSimilarity: 0.4999 })).toMatch(/không khớp/);
+    expect(validateTestInput({ ...valid, faceSimilarity: 0.54, faceReal: undefined, faceLive: undefined })).toBeNull();
     expect(decodeTestPhoto(image)).not.toBeNull();
     expect(decodeTestPhoto('data:image/jpeg;base64,YWJjZA==')).toBeNull();
     expect(decodeTestPhoto('data:text/html;base64,YWJjZA==')).toBeNull();
