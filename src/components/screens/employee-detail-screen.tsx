@@ -18,12 +18,13 @@ import {
   ArrowUp,
   ArrowDown,
 } from "lucide-react";
-import { fetchEmployee, updateEmployee, uploadEmployeeAvatar, fetchDepartments, type ApiEmployee, type ApiCompensation, type ApiInsurance, type ApiDepartment } from "@/lib/api";
+import { fetchEmployee, updateEmployee, fetchDepartments, type ApiEmployee, type ApiCompensation, type ApiInsurance, type ApiDepartment } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery, useMutation } from "@/lib/hooks";
 import { getInitials, cn, formatDate, formatMoney, seededRandom } from "@/lib/utils";
 import { DateField } from "@/components/ui/date-field";
-import { getEmployeePhoto, setEmployeePhoto } from "@/lib/photo-store";
+import { getEmployeePhoto } from "@/lib/photo-store";
+import { encodeEmployeeReferencePhoto, saveEmployeeReferencePhoto } from "@/lib/employee-reference-photo";
 import { getCustomFields, getCustomValues, setCustomValues, hydrateCustomData, type CustomField } from "@/lib/custom-fields";
 import { getRaises, addRaise, deleteRaise, type SalaryRaise } from "@/lib/salary-history";
 
@@ -700,6 +701,8 @@ export function EmployeeDetailScreen({
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoDraft, setPhotoDraft] = useState<string | null>(null);
   const [photoSaved, setPhotoSaved] = useState(false);
+  const [photoSaving, setPhotoSaving] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -901,33 +904,27 @@ export function EmployeeDetailScreen({
   }
 
   async function savePhoto() {
-    if (!photoDraft || !employee || !employeeId) return;
-    const draft = photoDraft;
-    // Cache cục bộ: hiển thị tức thì trên máy này + dự phòng khi chạy demo/offline.
-    setEmployeePhoto(employee.id, draft);
-    setPhotoUrl(draft);
-    setPhotoDraft(null);
-    setPhotoSaved(true);
-    setTimeout(() => setPhotoSaved(false), 3000);
-    // Ưu tiên R2: upload ảnh, server lưu file + cập nhật photo_url = URL công khai.
+    if (!photoDraft || !employee || !employeeId || photoSaving) return;
+    setPhotoSaving(true);
+    setPhotoSaved(false);
+    setPhotoError(null);
     try {
-      const { url } = await uploadEmployeeAvatar(employeeId, draft);
-      setPhotoUrl(url);
-      setEmployeePhoto(employee.id, url); // cache URL thay cho base64
+      const saved = await saveEmployeeReferencePhoto(employeeId, photoDraft);
+      setPhotoUrl(saved);
+      setPhotoDraft(null);
+      setPhotoSaved(true);
+      setTimeout(() => setPhotoSaved(false), 3000);
       refetch();
     } catch {
-      // R2 chưa bật / lỗi → fallback: lưu base64 vào D1 như trước (không hỏng avatar).
-      try {
-        await updateEmployee(employeeId, { photoUrl: draft });
-        refetch();
-      } catch {
-        /* Offline — vẫn giữ ảnh trong localStorage làm dự phòng. */
-      }
+      setPhotoError("Chưa xác nhận lưu được ảnh lên hệ thống. Vui lòng kiểm tra kết nối rồi bấm Lưu ảnh để thử lại.");
+    } finally {
+      setPhotoSaving(false);
     }
   }
 
   function cancelPhoto() {
     setPhotoDraft(null);
+    setPhotoError(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
@@ -948,28 +945,21 @@ export function EmployeeDetailScreen({
     const reader = new FileReader();
     reader.onload = () => {
       const raw = reader.result as string;
-      // Thu nhỏ ảnh về cỡ avatar (tối đa 320px, JPEG) để base64 gọn — lưu
-      // xuống D1/localStorage nhẹ và tải nhanh trên mọi máy.
+      // Preserve reference detail; display avatars with CSS, not a 320px source.
       const img = new Image();
       img.onload = () => {
-        const MAX = 320;
-        const scale = Math.min(1, MAX / Math.max(img.width, img.height));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, w, h);
-          setPhotoDraft(canvas.toDataURL("image/jpeg", 0.85));
-        } else {
-          setPhotoDraft(raw);
+        try {
+          setPhotoDraft(encodeEmployeeReferencePhoto(img));
+          setPhotoSaved(false);
+          setPhotoError(null);
+        } catch (error) {
+          setPhotoError(error instanceof Error ? error.message : "Chưa xử lý được ảnh.");
         }
       };
-      img.onerror = () => setPhotoDraft(raw);
+      img.onerror = () => setPhotoError("Không đọc được ảnh. Vui lòng chọn ảnh JPEG hoặc PNG rõ mặt.");
       img.src = raw;
     };
+    reader.onerror = () => setPhotoError("Không đọc được tệp ảnh. Vui lòng chọn lại ảnh.");
     reader.readAsDataURL(file);
   }
 
@@ -1026,11 +1016,13 @@ export function EmployeeDetailScreen({
                   type="file"
                   accept="image/*"
                   onChange={handlePhotoSelect}
+                  disabled={photoSaving}
                   className="hidden"
                 />
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   className="absolute inset-0 flex items-center justify-center rounded-[10px] bg-black/40 opacity-0 transition-opacity group-hover:opacity-100"
+                  disabled={photoSaving}
                   title="Tải ảnh lên"
                 >
                   <Camera size={18} className="text-white" />
@@ -1062,13 +1054,14 @@ export function EmployeeDetailScreen({
               <div className="mt-2 flex items-center gap-2">
                 <button
                   onClick={() => fileInputRef.current?.click()}
+                  disabled={photoSaving}
                   className="flex items-center gap-1.5 rounded-[8px] border border-[var(--color-border)] px-3 py-1.5 text-[11.5px] text-[var(--color-text-secondary)] hover:bg-[var(--color-page-bg)]"
                 >
                   <Upload size={12} /> {currentPhoto ? "Thay ảnh" : "Tải ảnh"}
                 </button>
                 <button
                   onClick={savePhoto}
-                  disabled={!photoDraft}
+                  disabled={!photoDraft || photoSaving}
                   className={cn(
                     "flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[11.5px] font-medium transition-colors",
                     photoDraft
@@ -1077,11 +1070,12 @@ export function EmployeeDetailScreen({
                   )}
                   title={photoDraft ? "Lưu ảnh mới" : "Chọn ảnh mới trước khi lưu"}
                 >
-                  <Save size={12} /> Lưu ảnh
+                  {photoSaving ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />} {photoSaving ? "Đang lưu…" : "Lưu ảnh"}
                 </button>
                 {photoDraft && (
                   <button
                     onClick={cancelPhoto}
+                    disabled={photoSaving}
                     className="flex items-center gap-1.5 rounded-[8px] border border-[var(--color-border)] px-3 py-1.5 text-[11.5px] text-[var(--color-text-secondary)] hover:bg-[var(--color-page-bg)]"
                   >
                     <X size={12} /> Huỷ
@@ -1089,6 +1083,7 @@ export function EmployeeDetailScreen({
                 )}
                 {photoDraft && <span className="text-[11px] text-[var(--color-warning)]">● Ảnh mới chưa lưu</span>}
                 {photoSaved && <span className="text-[11px] font-medium text-[var(--color-success)]">Đã lưu ảnh ✓</span>}
+                {photoError && <span role="alert" className="text-[11px] text-[var(--color-danger)]">{photoError}</span>}
               </div>
             )}
           </div>

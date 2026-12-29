@@ -1,3 +1,14 @@
+## Chất lượng ảnh hồ sơ — 29/12/2026
+
+- Ảnh hồ sơ trước đây được thu nhỏ cạnh dài còn 320px nhưng cũng dùng làm ảnh đối chiếu.
+  Với ảnh mẫu người dùng cung cấp, phép đo biên mesh cho vùng mặt chỉ còn khoảng 63×77px;
+  bản nguồn 960×1280 giữ khoảng 254×309px. Phép đo này không phải kiểm tra danh tính.
+- Luồng tải ảnh hồ sơ nay giữ cạnh dài tối đa 1280px, không kéo lớn ảnh vốn nhỏ;
+  JPEG chất lượng 0.9, giữ tỷ lệ gốc. Ảnh đã bị nén cần tải lại từ bản gốc.
+- Chỉ báo lưu thành công và cập nhật cache sau khi upload R2 hoặc fallback D1 thành công.
+  Lưu lỗi giữ bản nháp và hiển thị thông báo; không tạo trạng thái lưu thành công giả.
+- Không tự đổi ảnh hồ sơ đã có, không đổi ngưỡng khớp/chống chụp lại.
+
 ## Sửa lỗi kiểm tra khung mặt — 29/12/2026
 
 - `boxRaw` của Human là khung vuông đã mở rộng để chạy mô hình, không phải biên mặt thật.
