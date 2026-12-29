@@ -81,8 +81,19 @@ describe("leave approval permissions", () => {
     expect(getLeaveApprovalStep("director", null, 10, "approved_l1", 30, false)).toBeNull();
   });
 
-  it("blocks anyone from approving their own request", () => {
-    expect(getLeaveApprovalStep("lead", 10, 10, "pending", 10)).toBeNull();
+  it("lets a manager self-confirm only level one on old or HR-entered requests", () => {
+    expect(getLeaveApprovalStep("lead", 10, 10, "pending", 10)).toBe(1);
+    expect(getLeaveApprovalStep("lead", 10, 99, "pending", 10)).toBe(1);
+    expect(getLeaveApprovalStep("lead", 10, null, "pending", 10)).toBe(1);
+    expect(getLeaveApprovalStep("lead", 10, 99, "pending", 11)).toBeNull();
+    expect(getLeaveApprovalStep("lead", 10, 10, "pending", 10, true)).toBeNull();
+    expect(getLeaveApprovalStep("lead", 10, 10, "approved_l1", 10)).toBeNull();
+    expect(getLeaveApprovalStep("lead", 10, 10, "approved_l2", 10)).toBeNull();
+  });
+
+  it("still blocks staff, HR and directors from self-approving", () => {
+    expect(getLeaveApprovalStep("staff", 10, 10, "pending", 10)).toBeNull();
+    expect(getLeaveApprovalStep("hr", 20, 10, "approved_l1", 20)).toBeNull();
     expect(getLeaveApprovalStep("director", 50, 10, "approved_l2", 50)).toBeNull();
     expect(getLeaveApprovalStep("director", 51, 10, "approved_l2", 50)).toBe(3);
   });

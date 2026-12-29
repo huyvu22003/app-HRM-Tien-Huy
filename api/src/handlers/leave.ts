@@ -232,9 +232,10 @@ export function getLeaveApprovalStep(
   applicantEmployeeId: number | null = null,
   applicantIsHr = false,
 ): 1 | 2 | 3 | null {
-  // Không ai được tự duyệt đơn nghỉ của chính mình ở bất kỳ cấp nào.
+  // Đơn cũ/đơn nhập hộ của Tổ trưởng hoặc Trưởng phòng có thể còn ở cấp 1.
+  // Cho chính quản lý xác nhận bước đầu, nhưng không tự duyệt HR/BGĐ.
   if (actorEmployeeId !== null && applicantEmployeeId !== null && actorEmployeeId === applicantEmployeeId) {
-    return null;
+    return role === "lead" && status === "pending" && !applicantIsHr ? 1 : null;
   }
   if (role === "lead" && actorEmployeeId !== null && levelOneApproverId === actorEmployeeId && status === "pending") {
     return 1;
