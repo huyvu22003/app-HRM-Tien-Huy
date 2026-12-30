@@ -7,6 +7,7 @@ import {
   getLeaveRejectionStep,
   isValidIsoDate,
   validateLeaveRequestInput,
+  updateLeaveRequest,
 } from "./leave";
 
 describe("leave approval permissions", () => {
@@ -89,6 +90,17 @@ describe("leave approval permissions", () => {
     expect(getLeaveApprovalStep("lead", 10, 10, "pending", 10, true)).toBeNull();
     expect(getLeaveApprovalStep("lead", 10, 10, "approved_l1", 10)).toBeNull();
     expect(getLeaveApprovalStep("lead", 10, 10, "approved_l2", 10)).toBeNull();
+  });
+
+  it("lets a department head with a staff account confirm only their own first step", () => {
+    expect(getLeaveApprovalStep("staff", 10, 99, "pending", 10, false, true)).toBe(1);
+    expect(getLeaveApprovalStep("staff", 10, 10, "pending", 11, false, true)).toBeNull();
+    expect(getLeaveApprovalStep("staff", 10, 10, "pending", 10, false, false)).toBeNull();
+    expect(getLeaveApprovalStep("staff", null, 10, "pending", 10, false, true)).toBeNull();
+    for (const status of ["approved_l1", "approved_l2", "approved", "rejected"]) {
+      expect(getLeaveApprovalStep("staff", 10, 10, status, 10, false, true)).toBeNull();
+    }
+    expect(getLeaveApprovalStep("staff", 10, 10, "pending", 10, true, true)).toBeNull();
   });
 
   it("still blocks staff, HR and directors from self-approving", () => {
@@ -184,3 +196,59 @@ describe("per-request monthly leave stats for approvers", () => {
   });
 });
 
+
+
+describe("department-head self approval API", () => {
+  function fixture(head = true, applicant = 10, status = "pending") {
+    const updates: unknown[][] = [];
+    const env = { DB: { prepare(sql: string) {
+      let args: unknown[] = [];
+      const query = {
+        bind(...values: unknown[]) { args = values; return query; },
+        async first() {
+          if (sql.includes("SELECT lr.*")) return {
+            employee_id: applicant, level_one_approver_id: 99, applicant_is_hr: 0,
+            applicant_is_department_head: head ? 1 : 0, status, days: 1,
+            type_code: "VR", from_date: "2026-12-27", applied: 0,
+          };
+          if (sql.includes("SELECT employee_id FROM users")) return { employee_id: 10 };
+          throw new Error(sql);
+        },
+        async run() {
+          if (!sql.includes("status = 'approved_l1'")) throw new Error(sql);
+          updates.push(args);
+          return { meta: { changes: 1 } };
+        },
+      };
+      return query;
+    } } } as unknown as Parameters<typeof updateLeaveRequest>[1];
+    return { env, updates };
+  }
+  const request = (action = "approve") => new Request("https://example.test/api/leave/requests/7", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    // Client cannot force a later step; server computes step one from the stored request.
+    body: JSON.stringify({ action, step: 3, applicant_is_department_head: true }),
+  });
+
+  it("records the real approver and moves an existing own request only to HR", async () => {
+    const f = fixture();
+    const response = await updateLeaveRequest(request(), f.env, 7, 100, "staff");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, status: "approved_l1" });
+    expect(f.updates).toEqual([[100, 7, "pending"]]);
+  });
+
+  it("does not allow staff to forge head status, approve another employee or later steps", async () => {
+    for (const f of [fixture(false), fixture(true, 11), fixture(true, 10, "approved_l1"), fixture(true, 10, "approved_l2")]) {
+      const response = await updateLeaveRequest(request(), f.env, 7, 100, "staff");
+      expect(response.status).toBe(403);
+      expect(f.updates).toHaveLength(0);
+    }
+  });
+
+  it("does not grant a staff-account department head new rejection powers", async () => {
+    const f = fixture();
+    expect((await updateLeaveRequest(request("reject"), f.env, 7, 100, "staff")).status).toBe(403);
+    expect(f.updates).toHaveLength(0);
+  });
+});

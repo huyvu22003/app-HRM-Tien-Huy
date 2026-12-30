@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Plus, Palmtree, Thermometer, UserRound, Heart, Flower2, Stethoscope, Baby, CheckCircle2, Clock, XCircle, Send, Loader2, CalendarDays } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery } from "@/lib/hooks";
-import { fetchLeaveBalance, fetchLeaveRequests, createLeaveRequest, type ApiLeaveRequest, type LeaveSummaryCode, type TsKind } from "@/lib/api";
+import { fetchLeaveBalance, fetchLeaveRequests, createLeaveRequest, updateLeaveRequest, type ApiLeaveRequest, type LeaveSummaryCode, type TsKind } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 import { MCard, MHeader, MButton, MBadge, MBody, mono } from "./primitives";
 import { DateField } from "@/components/ui/date-field";
@@ -44,13 +44,29 @@ export function MobileLeave({ go }: { go: Go }) {
   const { user } = useAuth();
   const empId = user?.employeeId ?? null;
   const [filter, setFilter] = useState<Filter>("all");
+  const [approvingId, setApprovingId] = useState<number | null>(null);
+  const [approvalError, setApprovalError] = useState<string | null>(null);
 
   const { data: bal } = useQuery(empId ? () => fetchLeaveBalance(empId) : null, [empId]);
-  const { data: reqData } = useQuery(empId ? () => fetchLeaveRequests({ employeeId: empId }) : null, [empId]);
+  const { data: reqData, refetch } = useQuery(empId ? () => fetchLeaveRequests({ employeeId: empId }) : null, [empId]);
   const { data: summaryData } = useQuery(empId ? () => fetchLeaveRequests({ employeeId: empId, period: currentPeriod }) : null, [empId]);
   const requests: ApiLeaveRequest[] = reqData?.data ?? [];
   const b = bal?.data;
   const summary = summaryData?.summary?.[0];
+
+  async function selfApprove(row: ApiLeaveRequest) {
+    if (!row.is_own || !row.can_approve || row.approval_step !== 1 || approvingId !== null) return;
+    setApprovingId(row.id);
+    setApprovalError(null);
+    try {
+      await updateLeaveRequest(row.id, { action: "approve", step: 1 });
+      refetch();
+    } catch (err) {
+      setApprovalError(err instanceof Error ? err.message : "Chưa duyệt được đơn. Vui lòng thử lại.");
+    } finally {
+      setApprovingId(null);
+    }
+  }
 
   const filtered = requests.filter((r) => {
     if (filter === "all") return true;
@@ -114,6 +130,7 @@ export function MobileLeave({ go }: { go: Go }) {
             ))}
           </div>
 
+          {approvalError && <div role="alert" className="rounded-[10px] bg-[var(--color-danger-bg)] p-3 text-[12px] text-[var(--color-danger)]">{approvalError}</div>}
           {filtered.length === 0 ? (
             <MCard className="flex flex-col items-center gap-2 p-8 text-center">
               <CalendarDays size={28} className="text-[var(--color-text-lighter)]" />
@@ -147,6 +164,15 @@ export function MobileLeave({ go }: { go: Go }) {
                       <span className={`flex items-center gap-1 font-semibold ${isHr(r.status) ? "text-[var(--color-success)]" : ""}`}>{isHr(r.status) ? <CheckCircle2 size={13} /> : <Clock size={13} className="text-[var(--color-text-lighter)]" />} HR</span>
                       <span className="h-px flex-1 bg-[var(--color-border)]" />
                       <span className={`flex items-center gap-1 font-semibold ${isDirector(r.status) ? "text-[var(--color-success)]" : ""}`}>{isDirector(r.status) ? <CheckCircle2 size={13} /> : <Clock size={13} className="text-[var(--color-text-lighter)]" />} BGĐ</span>
+                    </div>
+                  )}
+                  {r.is_own && r.can_approve && r.approval_step === 1 && (
+                    <div className="mt-3 border-t border-[var(--color-border-light)] pt-3">
+                      <MButton tone="success" disabled={approvingId !== null} onClick={() => selfApprove(r)}>
+                        {approvingId === r.id ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
+                        Tự duyệt nấc 1
+                      </MButton>
+                      <div className="mt-1.5 text-[11px] text-[var(--color-text-muted)]">Sau bước này, đơn chuyển Nhân sự rồi Ban giám đốc duyệt.</div>
                     </div>
                   )}
                   {r.status === "rejected" && r.rejection_reason && (

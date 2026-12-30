@@ -80,7 +80,7 @@ const AUTHZ: { m: string; re: RegExp; roles: readonly string[] }[] = [
   { m: 'DELETE', re: /^\/api\/attendance\/checkin\/tests$/, roles: R_SUPER },
   { m: "POST", re: /^\/api\/reports$/, roles: R_ALL }, // nộp báo cáo ngày: tự phục vụ
   { m: "PUT", re: /^\/api\/reports\/\d+$/, roles: R_MANAGER }, // xác nhận báo cáo
-  { m: "PUT", re: /^\/api\/leave\/requests\/\d+$/, roles: R_MANAGER }, // duyệt/từ chối
+  { m: "PUT", re: /^\/api\/leave\/requests\/\d+$/, roles: R_ALL }, // handler kiểm tra quyền từng đơn, gồm Trưởng phòng tự duyệt nấc 1
   { m: "POST", re: /^\/api\/kpi\/\d+\/sign$/, roles: R_MANAGER },
   { m: "POST", re: /^\/api\/kpi$/, roles: R_MANAGER },
   { m: "PUT", re: /^\/api\/kpi\/\d+$/, roles: R_MANAGER },
