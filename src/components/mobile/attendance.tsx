@@ -27,6 +27,7 @@ import { type Go, todayLabel } from "./nav";
 import { ItSelfieTest } from './it-selfie-test';
 import { FaceGuide, FACE_CAPTURE_GUIDANCE } from './face-guide';
 import { vietnamToday } from "@/components/ui/date-field";
+import { useFaceReference } from "@/lib/use-face-reference";
 
 /** Thời gian tối đa cho một lần đối chiếu ảnh vừa chụp (mô hình đã tải sẵn). */
 const MATCH_BUDGET_MS = 30000;
@@ -42,7 +43,6 @@ type Match =
   | { status: "pending" }
   | { status: "done"; similarity: number; real: number; live: number; fullyVisible: boolean; framingMessage: string | null; unobstructed: boolean; occlusionMessage: string | null }
   | { status: "noface" | "error"; message: string };
-type Engine = { status: "loading" } | { status: "ready"; reference: number[] } | { status: "error"; message: string };
 
 function fmtCoord(lat: number, lng: number) {
   const ns = lat >= 0 ? "N" : "S";
@@ -126,20 +126,6 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   });
 }
 
-/** Tải mô hình + đặc trưng ảnh hồ sơ (gọi ngay khi mở màn để lúc chụp không phải chờ). */
-async function prepareProfile(referencePhotoUrl: string): Promise<number[]> {
-  const { loadReferenceDescriptor } = await import("@/lib/face-verification");
-  try {
-    return await loadReferenceDescriptor(referencePhotoUrl);
-  } catch (e) {
-    // Lỗi phân tích ảnh hồ sơ (không thấy mặt) là việc của Nhân sự, không phải người chụp.
-    if (e instanceof Error && e.message.startsWith("Ảnh mẫu")) {
-      throw new Error("Ảnh hồ sơ của bạn chưa nhận ra khuôn mặt. Nhờ Nhân sự cập nhật ảnh hồ sơ rõ mặt, nhìn thẳng.");
-    }
-    throw e;
-  }
-}
-
 /** Đối chiếu ảnh vừa chụp (chưa đóng dấu) với đặc trưng ảnh hồ sơ. */
 async function matchSnapshot(canvas: HTMLCanvasElement, reference: number[]): Promise<Match> {
   const { analyzeLiveFace, FACE_FRAMING_MESSAGES, FACE_OCCLUSION_MESSAGES } = await import("@/lib/face-verification");
@@ -187,18 +173,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
   const [savedFlag, setSavedFlag] = useState<CheckinFlag | null>(null);
   const [match, setMatch] = useState<Match>({ status: "pending" });
   const matchTokenRef = useRef(0);
-  const [engine, setEngine] = useState<Engine>({ status: "loading" });
-  const [engineAttempt, setEngineAttempt] = useState(0);
-
-  // Tải sẵn bộ đối chiếu khuôn mặt song song với GPS/camera.
-  useEffect(() => {
-    let alive = true;
-    setEngine({ status: "loading" });
-    withTimeout(prepareProfile(referencePhotoUrl).then((reference) => ({ status: "ready", reference }) as Engine, (e: unknown) => ({ status: "error", message: e instanceof Error ? e.message : "Không tải được bộ đối chiếu khuôn mặt." }) as Engine), 60000,
-      { status: "error", message: "Tải bộ đối chiếu khuôn mặt quá lâu. Kiểm tra mạng rồi bấm Thử lại." } as Engine)
-      .then((next) => { if (alive) setEngine(next); });
-    return () => { alive = false; };
-  }, [referencePhotoUrl, engineAttempt]);
+  const { state: engine, retry: retryEngine } = useFaceReference(referencePhotoUrl);
   const geoWatchRef = useRef<number | null>(null);
   const [deviceLabel] = useState(() => describeDevice());
 
@@ -526,9 +501,9 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
             </div>
             <div className="flex-1">
               <div className="text-[12.5px] font-bold text-[var(--color-text-secondary)]">{engine.status === "ready" ? "Sẵn sàng đối chiếu khuôn mặt" : engine.status === "loading" ? "Đang chuẩn bị đối chiếu khuôn mặt…" : "Chưa đối chiếu được khuôn mặt"}</div>
-              <div className="text-[11px] text-[var(--color-text-muted)]">{engine.status === "error" ? engine.message : engine.status === "loading" ? "Lần đầu có thể mất 10–30 giây." : `So với ${testMode ? "ảnh mẫu thử" : "ảnh hồ sơ"}, cần khớp ≥ ${Math.round(MATCH_THRESHOLD * 100)}%.`}</div>
+              <div className="text-[11px] text-[var(--color-text-muted)]">{engine.status === "error" ? engine.message : engine.status === "loading" ? "Lần đầu cần tải bộ nhận diện; giữ trang mở và mạng ổn định." : `So với ${testMode ? "ảnh mẫu thử" : "ảnh hồ sơ"}, cần khớp ≥ ${Math.round(MATCH_THRESHOLD * 100)}%.`}</div>
             </div>
-            {engine.status === "error" && <button type="button" onClick={() => setEngineAttempt((n) => n + 1)} className="rounded-[9px] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[var(--color-accent)] shadow-sm">Thử lại</button>}
+            {engine.status === "error" && <button type="button" onClick={retryEngine} className="rounded-[9px] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[var(--color-accent)] shadow-sm">Thử lại</button>}
           </div>
 
           <MButton onClick={capture} disabled={!locationValid || !camReady || !!camErr || engine.status !== "ready"} tone={mode === "out" ? "success" : "accent"} className="h-[54px]">
