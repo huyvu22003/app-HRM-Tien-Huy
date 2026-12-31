@@ -138,11 +138,19 @@ export function CheckinLogScreen() {
   const [zoom, setZoom] = useState<string | null>(null);
   const { data, isLoading, refetch } = useQuery(() => fetchCheckins(date), [date]);
   const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [reviewing, setReviewing] = useState<number | null>(null);
   const canReview = user?.role === "super" || user?.role === "hr";
   const allRows: ApiCheckinRecord[] = data?.data ?? [];
   const flaggedCount = allRows.filter(needsReview).length;
   const rows = onlyFlagged ? allRows.filter(needsReview) : allRows;
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const firstRow = (currentPage - 1) * pageSize;
+  const pageRows = rows.slice(firstRow, firstRow + pageSize);
+  const pageNumbers = Array.from({ length: totalPages }, (_, index) => index + 1)
+    .filter((number) => number === 1 || number === totalPages || Math.abs(number - currentPage) <= 1);
   const reviewRow = allRows.find((r) => r.id === reviewing) ?? null;
 
   return (
@@ -153,9 +161,9 @@ export function CheckinLogScreen() {
           <div className="text-[12.5px] text-[var(--color-text-muted)]">Ảnh chụp + GPS + giờ máy chủ. Lượt ảnh khác ảnh hồ sơ hoặc máy chưa đối chiếu được gắn cờ <b>Cần xem</b>.</div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setOnlyFlagged((v) => !v)} className={`flex h-9 items-center gap-1.5 rounded-[8px] border px-3 text-[12.5px] font-medium ${onlyFlagged ? "border-[var(--color-warning)] bg-[var(--color-warning-bg)] text-[var(--color-warning)]" : "border-[var(--color-border)] text-[var(--color-text-secondary)]"}`}><AlertTriangle size={14} /> Cần xem ({flaggedCount})</button>
+          <button type="button" onClick={() => { setOnlyFlagged((v) => !v); setPage(1); }} className={`flex h-9 items-center gap-1.5 rounded-[8px] border px-3 text-[12.5px] font-medium ${onlyFlagged ? "border-[var(--color-warning)] bg-[var(--color-warning-bg)] text-[var(--color-warning)]" : "border-[var(--color-border)] text-[var(--color-text-secondary)]"}`}><AlertTriangle size={14} /> Cần xem ({flaggedCount})</button>
           <label className="text-[12.5px] text-[var(--color-text-muted)]">Ngày:</label>
-          <DateField value={date} onChange={(day) => { if (day) setDate(day); }} placeholder="Chọn ngày chấm công" className="h-9 w-40 rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] outline-none focus:border-[var(--color-accent)]" />
+          <DateField value={date} onChange={(day) => { if (day) { setDate(day); setPage(1); } }} placeholder="Chọn ngày chấm công" className="h-9 w-40 rounded-[8px] border border-[var(--color-border)] px-3 text-[13px] outline-none focus:border-[var(--color-accent)]" />
         </div>
       </div>
 
@@ -181,7 +189,7 @@ export function CheckinLogScreen() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {pageRows.map((r) => (
                 <tr key={r.id} className="border-t border-[var(--color-border-light)]">
                   <td className="px-4 py-2.5">
                     <div className="font-medium text-[var(--color-text-primary)]">{r.employee_name}</div>
@@ -221,6 +229,29 @@ export function CheckinLogScreen() {
           </table>
         )}
       </div>
+
+      {!isLoading && rows.length > 0 && (
+        <nav aria-label="Phân trang nhật ký chấm công" className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--color-border)] bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.04)]">
+          <div className="flex flex-wrap items-center gap-3 text-[12px] text-[var(--color-text-muted)]">
+            <span aria-live="polite">Hiển thị {firstRow + 1}–{Math.min(firstRow + pageSize, rows.length)} / {rows.length} lượt · Trang {currentPage}/{totalPages}</span>
+            <label className="flex items-center gap-1.5">Số dòng/trang
+              <select aria-label="Số dòng mỗi trang" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} className="h-9 rounded-[8px] border border-[var(--color-border)] bg-white px-2">
+                {[10, 20, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <button type="button" aria-label="Trang trước" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)} className="h-9 rounded-[8px] border border-[var(--color-border)] px-2 text-[12px] disabled:opacity-40">Trang trước</button>
+            {pageNumbers.map((number, index) => (
+              <span key={number} className="flex items-center gap-1">
+                {index > 0 && number - pageNumbers[index - 1] > 1 && <span aria-hidden="true" className="px-1 text-[var(--color-text-muted)]">…</span>}
+                <button type="button" aria-label={`Trang ${number}`} aria-current={number === currentPage ? "page" : undefined} onClick={() => setPage(number)} className={`h-9 min-w-9 rounded-[8px] px-2 text-[12px] ${number === currentPage ? "bg-[var(--color-accent)] font-semibold text-white" : "border border-[var(--color-border)]"}`}>{number}</button>
+              </span>
+            ))}
+            <button type="button" aria-label="Trang sau" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)} className="h-9 rounded-[8px] border border-[var(--color-border)] px-2 text-[12px] disabled:opacity-40">Trang sau</button>
+          </div>
+        </nav>
+      )}
 
       {reviewRow && <ReviewDialog r={reviewRow} canReview={canReview} onClose={() => setReviewing(null)} onDone={() => { refetch(); setReviewing(null); }} />}
       {testOpen && <div role="dialog" aria-label="Chấm thử khuôn mặt riêng cho IT" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-5"><div className="relative flex h-[90dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-2xl bg-white pt-10"><button type="button" aria-label="Đóng chấm thử" onClick={() => setTestOpen(false)} className="absolute right-3 top-2 z-10 rounded bg-slate-100 px-3 py-1 text-[12px]">Đóng</button><div className="min-h-0 flex-1"><MobileCheckIn go={() => setTestOpen(false)} /></div></div></div>}
