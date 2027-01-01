@@ -1,0 +1,6 @@
+/
+  Cache-Control: no-cache, must-revalidate
+/index.html
+  Cache-Control: no-cache, must-revalidate
+/checkin-version.json
+  Cache-Control: no-store

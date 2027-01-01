@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as apiModule from "./api";
 import type { ApiEmployee } from "./api";
 
@@ -74,5 +74,17 @@ describe("fetchAllEmployees", () => {
 
     expect(calls).toEqual([1, 2]);
     expect(result.data.map((item) => item.id)).toEqual([1, 2]);
+  });
+});
+
+
+describe("selfie evidence transport", () => {
+  it("sends the 79 percent match and both independent face checks unchanged", async () => {
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, data: null }) });
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      await apiModule.saveCheckin({ type: "in", faceSimilarity: .79, faceFullyVisible: true, faceUnobstructed: true, deviceId: "0f8c2a7e-6d1b-4c33-9a10-5b7e2d9f1c44" });
+      expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({ faceSimilarity: .79, faceFullyVisible: true, faceUnobstructed: true });
+    } finally { vi.unstubAllGlobals(); }
   });
 });

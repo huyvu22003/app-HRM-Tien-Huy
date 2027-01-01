@@ -27,6 +27,7 @@ import { type Go, todayLabel } from "./nav";
 import { ItSelfieTest } from './it-selfie-test';
 import { FaceGuide, FACE_CAPTURE_GUIDANCE } from './face-guide';
 import { vietnamToday } from "@/components/ui/date-field";
+import { useCheckinVersion, reloadCheckinPage } from "@/lib/use-checkin-version";
 import { useFaceReference } from "@/lib/use-face-reference";
 
 /** Thời gian tối đa cho một lần đối chiếu ảnh vừa chụp (mô hình đã tải sẵn). */
@@ -155,6 +156,7 @@ export function shiftLine(shift: ApiShiftTimes | null | undefined, workDate: str
 }
 
 function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, locationPolicy, shift, workDate, testMode = false }: { go: Go; today: ApiCheckin | null; refetchToday: () => void; referencePhotoUrl: string; locationPolicy?: CheckinLocationPolicy | null; shift?: ApiShiftTimes | null; workDate?: string; testMode?: boolean }) {
+  const outdated = useCheckinVersion();
   const activeShift = shift ?? OFFICE_SHIFT;
   const workplace = testMode ? 'Chấm thử IT — không tính công' : locationPolicy?.name || WORKPLACE;
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -316,7 +318,7 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
   }
 
   async function record() {
-    if (!geo || !photo || !matched || match.status !== "done") return;
+    if (outdated || !geo || !photo || !matched || match.status !== "done") return;
     setSaving(true);
     setSaveErr(null);
     try {
@@ -359,6 +361,16 @@ function MobileCheckInEnabled({ go, today, refetchToday, referencePhotoUrl, loca
   const lateBy = stamp && (savedMode ?? mode) === "in" ? lateMinutes(stamp.time, activeShift) : 0;
   const latePenalty = stamp && (savedMode ?? mode) === "in" ? latePenaltyMinutes(stamp.time, activeShift) : 0;
   const lateText = lateBy <= 0 ? "Đúng giờ" : latePenalty > 0 ? `Trễ ${lateBy} phút · trừ ${latePenalty} phút công` : `Trễ ${lateBy} phút · chưa trừ công`;
+
+  if (outdated && step !== "done") {
+    return <div className="flex h-full flex-col bg-white">
+      <MHeader title="Cập nhật chấm công" plain onBack={() => go("home", { back: true })} />
+      <MBody><MCard className="p-4">
+        <p className="mb-4">Trang chấm công đã có bản mới. Vui lòng tải bản mới rồi chụp lại để đồng bộ kết quả kiểm tra khuôn mặt. Tài khoản và liên kết điện thoại được giữ nguyên.</p>
+        <MButton onClick={reloadCheckinPage}>Tải bản mới</MButton>
+      </MCard></MBody>
+    </div>;
+  }
 
   if (step === "done") {
     return (

@@ -30,6 +30,8 @@ describe("photo check-in validation", () => {
     expect(requireFaceCapture(0.5, true, true)).toBeNull();
     expect(requireFaceCapture(0.9, false, true)).toMatch(/trọn khuôn mặt/);
     expect(requireFaceCapture(0.54, true, true)).toBeNull();
+    expect(requireFaceCapture(0.79, undefined, true)).toMatch(/bản cũ/);
+    expect(requireFaceCapture(0.79, true, true)).toBeNull();
     expect(requireFaceCapture(0.99, true, false)).toMatch(/khẩu trang/);
     expect(requireFaceCapture(0.99, true, undefined)).toMatch(/tải lại trang/);
   });

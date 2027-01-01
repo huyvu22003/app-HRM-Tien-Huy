@@ -22,6 +22,7 @@ export function faceCaptureError(
   fullyVisible: boolean | null | undefined,
   unobstructed: boolean | null | undefined,
 ): string | null {
+  if (typeof fullyVisible !== "boolean") return "Trang chấm công đang dùng bản cũ hoặc thiếu kết quả kiểm tra khuôn mặt. Vui lòng tải bản mới rồi chụp lại; không cần xóa dữ liệu trình duyệt.";
   if (fullyVisible !== true) return "Chưa thấy trọn khuôn mặt. Vui lòng để toàn bộ khuôn mặt trong khung và nhìn thẳng camera.";
   if (unobstructed === false) return "Phát hiện khẩu trang hoặc khuôn mặt bị che. Vui lòng tháo khẩu trang, để rõ mũi và miệng rồi chụp lại.";
   if (unobstructed !== true) return "Ứng dụng chưa kiểm tra khẩu trang. Vui lòng tải lại trang rồi chụp lại.";

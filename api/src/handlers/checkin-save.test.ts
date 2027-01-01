@@ -64,6 +64,15 @@ function fixture() {
 afterEach(() => vi.useRealTimers());
 
 describe('official selfie check-in persistence', () => {
+  it('distinguishes missing framing data from an actually incomplete face at 79 percent', async () => {
+    const f = fixture();
+    const missing = await saveCheckin(request({ ...valid, faceSimilarity: .79, faceFullyVisible: undefined }), f.env, 1);
+    expect(missing.status).toBe(403);
+    expect(await missing.text()).toContain('bản cũ');
+    expect(f.put).not.toHaveBeenCalled();
+    expect((await saveCheckin(request({ ...valid, faceSimilarity: .79 }), f.env, 1)).status).toBe(201);
+  });
+
   it('uses server Vietnam time and the employee from the session, ignoring client time/id', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-11T18:30:10Z'));
     const f = fixture();
